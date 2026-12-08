@@ -21,6 +21,9 @@ uniform sampler2D colortex0;
 in vec2 texcoord;
 
 #include "/lib/sky.glsl"
+#ifdef FROST_EDGES
+#include "/lib/winter.glsl"
+#endif
 
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
@@ -782,7 +785,16 @@ vec3 applyLook(vec3 color, vec2 uv) {
 }
 
 void main() {
+#ifdef FROST_EDGES
+    // frost at the screen edges: what's behind it is seen as if through frosted glass
+    vec2 frost = vec2(0.0);
+    vec2 frostBend = vec2(0.0);
+    float frostAmt = frostAmount();
+    if (frostAmt > 0.01) frost = frostMask(texcoord, frostAmt, frostBend);
+    vec3 color = texture(colortex0, clamp(texcoord + frostBend, 0.0005, 0.9995)).rgb;
+#else
     vec3 color = texture(colortex0, texcoord).rgb;
+#endif
 
     // soft, wide bloom
 #ifdef BLOOM
@@ -814,6 +826,9 @@ void main() {
     color = mix(perChannel, min(huePreserving, 1.0), 0.45);
 
     color = applyLook(color, texcoord);   // grading per Look Style (Classic = the original grade)
+#ifdef FROST_EDGES
+    color = applyFrost(color, texcoord, frost);
+#endif
 
     color = pow(clamp(color, 0.0, 1.0), vec3(1.0 / 2.2));
     color += (hash12(gl_FragCoord.xy + float(frameCounter % 64)) - 0.5) / 255.0;
