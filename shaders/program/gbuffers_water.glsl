@@ -119,6 +119,9 @@ in float rwFoam;
 #include "/lib/shadows.glsl"
 #include "/lib/lighting.glsl"
 #include "/lib/water.glsl"
+#ifdef ICE_SHINE
+#include "/lib/winter.glsl"
+#endif
 
 /* RENDERTARGETS: 0,1,2 */
 layout(location = 0) out vec4 outColor;
@@ -207,6 +210,14 @@ void main() {
         albedo.rgb = toLinear(albedo.rgb);
         vec3 wn = mat3(gbufferModelViewInverse) * n;
         vec3 lit = computeLighting(albedo.rgb, playerPos, wn, n, lmcoord, blockId, true);
+    #ifdef ICE_SHINE
+        if (blockId == ID_ICE) {
+            // see-through ice: glassy and frosty, and more solid-looking where it reflects (glancing angles)
+            float iceFresnel;
+            lit = iceShine(lit, mat3(gbufferModelView) * playerPos, n, playerPos + cameraPosition, lmcoord, iceFresnel);
+            albedo.a = mix(albedo.a, 1.0, iceFresnel * 0.55);
+        }
+    #endif
         outColor = vec4(lit, albedo.a);
         outData = vec4(0.0);
     }

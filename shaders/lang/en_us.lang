@@ -64,6 +64,7 @@ value.SHADOW_SAMPLES.1=Fast
 value.SHADOW_SAMPLES.4=Smooth
 value.SHADOW_SAMPLES.8=Very Smooth
 option.CAUSTICS=Light Ripples Underwater
+option.CAUSTICS.comment=Rippling sunlight on the bottom of shallow water, seen from above the water.
 
 option.WATER_HOLE_DEBUG=Show Water Holes (debug)
 option.WATER_HOLE_DEBUG.comment=Paints any spot where the water surface is missing bright magenta. For tracking down glitches; leave off to play.
@@ -216,3 +217,29 @@ option.DAY_INTENSITY.comment=Scales the strength of Morning, Midday, and Afterno
 
 option.SUNSET_INTENSITY=Sunrise / Sunset Intensity
 option.SUNSET_INTENSITY.comment=Scales the strength of Sunrise and Sunset sky glow and mood styles.
+
+screen.UNDERWATER=Underwater
+screen.UNDERWATER.comment=How it looks when you swim. These only cost anything while your head is under water.
+option.UNDERWATER_FOG=Underwater Fog
+option.UNDERWATER_FOG.comment=How thick the water looks when you swim. Lower lets you see further (and spot sea monsters sooner).
+option.UNDERWATER_GODRAYS=Underwater Light Shafts
+option.UNDERWATER_GODRAYS.comment=Soft beams of light coming down from the surface. Ships and cliffs cast shadow shafts when Shadows are on.
+option.UNDERWATER_CAUSTICS=Underwater Light Ripples
+option.UNDERWATER_CAUSTICS.comment=Rippling sunlight on the sea floor, rocks and creatures while you swim.
+option.UNDERWATER_WOBBLE=Underwater Wobble
+option.UNDERWATER_WOBBLE.comment=A gentle wobble of the view while you swim.
+
+screen.WINTER=Ice, Lava & Snow
+screen.WINTER.comment=Glassy ice, glowing lava, drifting snow and frost at the edges of the screen.
+option.SNOW_PARTICLES=Drifting Snow
+option.SNOW_PARTICLES.comment=Snowflakes drifting in the air outdoors. A few anywhere that isn't hot; many in snowy biomes, at night and when it snows.
+option.SNOW_AMOUNT=Snow Amount
+option.FROST_EDGES=Screen Frost
+option.FROST_EDGES.comment=Frost creeps in at the corners and edges of the screen in cold, dark places. Strongest at night and in snowy biomes; gone in daylight and by a fire.
+option.FROST_STRENGTH=Frost Strength
+option.ICE_SHINE=Glassy Ice
+option.ICE_SHINE.comment=Ice, packed ice and blue ice get sky reflections, a soft highlight, frosted patches and sparkles.
+option.LAVA_GLOW=Hot Lava
+option.LAVA_GLOW.comment=Lava glows hotter, pulses gently and its surface slowly flows.
+option.HEAT_SHIMMER=Heat Shimmer
+option.HEAT_SHIMMER.comment=The air wobbles above lava within about 40 blocks.

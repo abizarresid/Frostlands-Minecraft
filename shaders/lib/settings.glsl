@@ -37,6 +37,12 @@ const float shadowDistanceRenderMul = 1.0;
 #define WATER_STYLE 3           // [0 1 2 3]  0 = clear, 1 = glacial turquoise, 2 = dark forest lake, 3 = auto (sea dark, mountain lakes glacial)
 #define GLACIAL_START 85.0      // [70.0 80.0 85.0 95.0 110.0 130.0]  auto style: water above this height starts turning glacial
 
+// Underwater (only cost anything while your head is under water)
+#define UNDERWATER_FOG 1.0      // [0.5 0.75 1.0 1.25 1.5 2.0]  how thick the water looks when you swim; lower = see further
+#define UNDERWATER_GODRAYS            // soft light shafts from the surface (6 samples per pixel, only while swimming)
+#define UNDERWATER_CAUSTICS           // rippling sunlight on the sea floor, rocks and creatures (only while swimming)
+#define UNDERWATER_WOBBLE             // a gentle wobble of the view while swimming
+
 // Atmosphere
 #define SKY_BRIGHTNESS 1.0      // [0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4]
 #define HORIZON_HAZE 1.0        // [0.0 0.5 0.75 1.0]  how much the sky at the horizon blends into the sea haze (hides where the world ends)
@@ -95,3 +101,12 @@ const float shadowDistanceRenderMul = 1.0;
 #define COATED_TEXTURES               // a subtle per-texel grain so blocks don't look like flat paint
 #define WORLD_OUTLINE                 // soft dark outlines along block edges
 #define WORLD_OUTLINE_STRENGTH 1.0 // [0.5 0.75 1.0 1.25 1.5 2.0]
+
+// Ice, lava, snow and frost
+#define ICE_SHINE                     // ice, packed ice and blue ice look glassy and frosty: sky reflections, a soft highlight, sparkles
+#define LAVA_GLOW                     // lava glows hotter and its surface slowly flows and churns
+#define HEAT_SHIMMER                  // the air wobbles above nearby lava
+#define SNOW_PARTICLES                // drifting snowflakes in the air; most in snowy biomes, at night and when it snows
+#define SNOW_AMOUNT 1.0         // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
+#define FROST_EDGES                   // frost creeps in at the screen edges in cold, dark places (strongest at night and in snowy biomes)
+#define FROST_STRENGTH 1.0      // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]

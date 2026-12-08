@@ -128,7 +128,7 @@ Check:
    - **Balanced** or **High**: gaming PCs.
 4. Suggested video settings on laptops: Render Distance 10–12, Max Framerate 45–60.
 
-Check: the Hearth options menu has Look Style, Sunset, Night & Moon, Lighting, Water, Atmosphere and Post.
+Check: the Hearth options menu has Look Style, Sunset, Night & Moon, Lighting, Water, Atmosphere, Ice, Lava & Snow, and Post.
 
 ## 7. Making a Frostlands world (single player)
 

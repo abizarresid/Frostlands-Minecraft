@@ -108,12 +108,41 @@ uniform ivec2 atlasSize;
 #include "/lib/shadows.glsl"
 #endif
 #include "/lib/lighting.glsl"
+#if defined TERRAIN && defined ICE_SHINE
+#include "/lib/winter.glsl"
+#endif
 
+#if defined TERRAIN && defined HEAT_SHIMMER
+/* RENDERTARGETS: 0,2 */
+layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outExtra;   // colortex2 b: lava heat, for the shimmer in composite (water writes r and g later)
+#else
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
+#endif
 
 void main() {
+#if defined TERRAIN && defined HEAT_SHIMMER
+    outExtra = vec4(0.0);
+#endif
+#if defined TERRAIN && defined LAVA_GLOW
+    // lava: the vanilla texture slowly churns and flows (sampled inside its own atlas tile, so nothing bleeds in)
+    vec4 albedo;
+    vec2 tdx = dFdx(texcoord), tdy = dFdy(texcoord);
+    if (blockId == ID_LAVA) {
+        vec3 lw = playerPos + cameraPosition;
+        vec2 lp = vec2(lw.x + lw.y * 0.7, lw.z - lw.y * 0.7) * 0.55;
+        float lt = frameTimeCounter;
+        vec2 flow = vec2(valueNoise(lp + vec2(lt * 0.16, lt * 0.05)), valueNoise(lp * 1.3 - vec2(lt * 0.11, -lt * 0.08) + 5.3)) - 0.5;
+        vec2 lSize = max(tileBounds.zw, vec2(1e-6));
+        vec2 lLocal = fract((texcoord - tileBounds.xy) / lSize + flow * 0.10 + vec2(lt * 0.010, lt * 0.006));
+        albedo = textureGrad(gtexture, tileBounds.xy + lLocal * lSize, tdx, tdy) * glcolor;
+    } else {
+        albedo = texture(gtexture, texcoord) * glcolor;
+    }
+#else
     vec4 albedo = texture(gtexture, texcoord) * glcolor;
+#endif
 #ifdef ENTITIES
     albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
 #endif
@@ -168,6 +197,17 @@ void main() {
 #endif
 
     vec3 lit = computeLighting(albedo.rgb, playerPos, wn, n, lmcoord, blockId, hasNormal);
+#if defined TERRAIN && defined ICE_SHINE
+    if (blockId == ID_ICE) {
+        // packed and blue ice (solid): glassy and frosty on top of the vanilla texture
+        float iceFresnel;
+        lit = iceShine(lit, mat3(gbufferModelView) * playerPos, n, playerPos + cameraPosition, lmcoord, iceFresnel);
+    }
+#endif
+#if defined TERRAIN && defined HEAT_SHIMMER
+    // hot air over lava within ~40 blocks (further out the shimmer would only be noise)
+    if (blockId == ID_LAVA) outExtra = vec4(0.0, 0.0, 1.0 - smoothstep(16.0, 40.0, length(playerPos)), 1.0);
+#endif
     outColor = vec4(lit, albedo.a);
 }
 

@@ -45,3 +45,17 @@ float getShadow(vec3 playerPos, vec3 worldNormal, float noise) {
     float fade = smoothstep(shadowDistance * 0.85, shadowDistance, dist);
     return mix(lit, 1.0, fade);
 }
+
+// One shadow-map tap, no blur and no fade: for effects that take many samples along a ray (underwater light
+// shafts) or that are blurry anyway (caustics). 1 = lit.
+float getShadowFast(vec3 playerPos) {
+#ifndef SHADOWS
+    return 1.0;
+#else
+    if (dot(playerPos, playerPos) > shadowDistance * shadowDistance) return 1.0;
+    vec3 sp = (shadowProjection * (shadowModelView * vec4(playerPos, 1.0))).xyz;
+    sp = distortShadow(sp) * 0.5 + 0.5;
+    if (any(lessThan(sp.xy, vec2(0.0))) || any(greaterThan(sp.xy, vec2(1.0)))) return 1.0;
+    return texture(shadowtex1, vec3(sp.xy, sp.z - 0.0002));
+#endif
+}
