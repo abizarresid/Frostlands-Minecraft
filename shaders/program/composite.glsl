@@ -8,6 +8,8 @@ const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 const int colortex2Format = RG8;
 const bool colortex2Clear = true;
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+const int colortex3Format = R16F;        // texel (0,0): is Distant Horizons' far land on? (smoothed over time, composite1)
+const bool colortex3Clear = false;
 */
 #include "/lib/settings.glsl"
 // Per-style fog/mist/cloud scales (Classic = all identity)
@@ -76,6 +78,7 @@ void main() {
 
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
+uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite1)
 uniform sampler2D colortex2;   // r: whitecaps and surf, g: surface seen from below (gbuffers_water)
 uniform sampler2D depthtex0;
 uniform sampler2D depthtex1;
@@ -588,7 +591,9 @@ void main() {
 
         mistCol = mix(mistCol, hazeCol, 0.55);   // mist takes the sky's colour instead of plain grey
         mistCol = mix(vec3(0.004, 0.005, 0.007), mistCol, eyeSky);
-        color = mix(color, mistCol, mist * eyeSky);
+        // only out under the open sky: a glass dome under the lake, a house or a cave (little sky light) stays clear,
+        // or the low valley mist fills it like water. 2026-11-27.
+        color = mix(color, mistCol, mist * eyeSky * smoothstep(0.55, 0.95, eyeSky));
         // mountain cloud: the peaks (Mount Ashen, the mainland ranges) sit in a layer of low cloud.
         // Thicker the higher the ground, and you're inside it when you climb up there.
         float hiP = smoothstep(LOOK_CLOUD_Y_LOW, LOOK_CLOUD_Y_HIGH, worldPos.y), hiC = smoothstep(LOOK_CLOUD_Y_LOW, LOOK_CLOUD_Y_HIGH, cameraPosition.y);
@@ -607,18 +612,17 @@ void main() {
         // area there often isn't any yet), the world really ends at the normal render distance: fade out there.
         // just after a teleport Distant Horizons' far land is still placed for the old position: don't trust it
         float settle = smoothstep(0.03, 0.25, hearthSettle);
-        // Is Distant Horizons' far land built here? Decided once for the whole frame from 8 spots on screen, not per
-        // pixel: per pixel, an island seen against the sky came out in stripes (fogged where only sky was behind a
-        // column, clear where taller far land happened to be behind it). 2026-11-27.
-        int dhHits = 0;
-        for (int i = 0; i < 8; i++) {
-            vec2 sp = vec2((float(i) + 0.5) / 8.0, 0.30 + 0.40 * fract(float(i) * 0.618));
-            if (texture(dhDepthTex0, sp).r < 1.0) dhHits++;
-        }
-        bool dhGoesOn = (farLand || dhHits >= 2) && settle < 0.5;
-        float edge = dhGoesOn ? max(float(dhRenderDistance), far) : far;
-        float border = dhGoesOn ? smoothstep(edge * (EDGE_FOG_START - 0.2), edge * 0.95, flatDist)
-                                : smoothstep(edge * EDGE_FOG_START, edge * 0.97, flatDist);
+        // Is Distant Horizons' far land built here? Decided for the whole frame (per pixel, an island seen against the
+        // sky came out in stripes, 2026-11-27) - and remembered from frame to frame in colortex3, which composite1
+        // keeps up: it comes on within half a second and goes off only after several, so looking up or down or moving
+        // no longer flips the whole distance between clear and grey fog every frame (Si, 2026-11-29: "flickers like fog").
+        float dhOn = texelFetch(colortex3, ivec2(0), 0).r;
+        if (farLand) dhOn = 1.0;
+        dhOn *= 1.0 - smoothstep(0.25, 0.5, settle);
+        float edgeD = max(float(dhRenderDistance), far);
+        float borderD = smoothstep(edgeD * (EDGE_FOG_START - 0.2), edgeD * 0.95, flatDist);
+        float borderV = smoothstep(far * EDGE_FOG_START, far * 0.97, flatDist);
+        float border = mix(borderV, borderD, dhOn);
     #else
         float edge = far;
         float border = smoothstep(edge * EDGE_FOG_START, edge * 0.97, flatDist);
