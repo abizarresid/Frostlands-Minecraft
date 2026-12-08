@@ -48,9 +48,24 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 
     vec3 lit = albedo * (direct + skyAmbient + torch + minLight);
 
+#ifdef LAVA_GLOW
     if (id == ID_EMISSIVE) {
+#else
+    if (id == ID_EMISSIVE || id == ID_LAVA) {
+#endif
         // torches, lanterns, glowstone... glow a little on their own
         lit += albedo * smoothstep(0.35, 0.9, luminance(albedo) * 2.0) * 3.0;
     }
+#ifdef LAVA_GLOW
+    if (id == ID_LAVA) {
+        // lava glows hot: the whole surface gives off light, the bright yellow cracks much more, with a slow,
+        // gentle pulse so it looks alive
+        vec3 lw = playerPos + cameraPosition;
+        float hot = smoothstep(0.25, 0.85, luminance(albedo) * 2.2);
+        float pulse = 1.0 + 0.12 * sin(frameTimeCounter * 1.3 + lw.x * 0.31 + lw.z * 0.27);
+        lit += albedo * (1.0 + 3.0 * hot) * pulse;
+        lit += vec3(1.0, 0.45, 0.10) * hot * hot * 0.25 * pulse;   // a white-hot touch on the brightest cracks
+    }
+#endif
     return lit;
 }

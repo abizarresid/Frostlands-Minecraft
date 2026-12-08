@@ -50,6 +50,13 @@ At the top of **Shader Options** there's a profile button:
 - **Sunset, Night & Moon:** pick a mood for each part of the day: Sunrise, Morning, Midday, Afternoon, Sunset and Night. Each look has three choices per part of the day.
 - **Surface detail:** Texture Depth, Coated Textures and Block Outlines, for the crisp look.
 - **Water:** Auto water colour. The sea and lowland lakes are dark forest-lake water; mountain lakes are glacial turquoise.
+- **Underwater** (in Water): clear blue-green water you can see ~20 blocks through, soft light shafts from the surface, rippling light on the sea floor, the surface seen from below with refraction, and a gentle wobble. **Underwater Fog** sets how far you can see.
+- **Ice, Lava & Snow:**
+  - Ice, packed ice and blue ice look glassy and frosty, with sparkles.
+  - Lava glows hot, slowly churns, and the air shimmers above it.
+  - Snowflakes drift in the air: a few anywhere that isn't hot, many in snowy biomes, at night and when it snows.
+  - Frost creeps in at the screen edges in cold, dark places, strongest at night and in snowy biomes. It goes away in daylight and by a fire or torch.
+  - Each one has its own switch, and Snow Amount and Frost Strength sliders.
 
 ## Credits
 

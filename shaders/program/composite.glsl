@@ -5,7 +5,7 @@ const int colortex0Format = RGBA16F;
 const int colortex1Format = RGBA16;
 const bool colortex1Clear = true;
 const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
-const int colortex2Format = RG8;
+const int colortex2Format = RGBA8;
 const bool colortex2Clear = true;
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 */
@@ -76,7 +76,7 @@ void main() {
 
 uniform sampler2D colortex0;
 uniform sampler2D colortex1;
-uniform sampler2D colortex2;   // r: whitecaps and surf, g: surface seen from below (gbuffers_water)
+uniform sampler2D colortex2;   // r: whitecaps and surf, g: surface seen from below (gbuffers_water), b: lava heat (gbuffers_terrain)
 uniform sampler2D depthtex0;
 uniform sampler2D depthtex1;
 uniform float hearthSettle;      // 1 just after a teleport, fading to 0 (shaders.properties)
@@ -93,6 +93,7 @@ in vec2 texcoord;
 #include "/lib/shadows.glsl"
 #include "/lib/lighting.glsl"
 #include "/lib/water.glsl"
+#include "/lib/winter.glsl"
 
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
@@ -273,22 +274,38 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 }
 
 // The water surface seen from underneath. Looking steeply up you see the world above through a bright
-// circle (Snell's window); further out the surface turns into a dark mirror of the water below (total
-// internal reflection). With big waves, the window moves and breaks up as they pass over you.
+// circle (Snell's window), bent by the ripples and with a faint rainbow fringe; further out the surface turns into a
+// mirror of the water below (total internal reflection). With big waves, the window moves and breaks up as they
+// pass over you.
 vec3 renderUnderside(vec3 color, vec4 data, vec3 viewDir) {
     vec3 n = decodeNormal(data.rg);                    // points down, toward the viewer
     float cosI = clamp(dot(-viewDir, n), 0.0, 1.0);
     float skyLight = clamp((data.a - 0.6) / 0.4, 0.0, 1.0);
-    // bend the view through the surface a little
-    vec2 refrUV = clamp(texcoord + n.xy * 0.03, 0.001, 0.999);
-    vec3 above = texture(colortex0, refrUV).rgb;
-    vec3 deep = vec3(0.012, 0.065, 0.08) * (getAmbientColor() * 2.4 * skyLight + getDirectLightColor() * 0.15 * skyLight + 0.03);
+    // bend the view by how far the ripples tilt the surface (a flat surface doesn't shift the picture), more
+    // toward the rim of the window, where light bends the most
+    vec3 nFlat = mat3(gbufferModelView) * vec3(0.0, -1.0, 0.0);
+    vec2 bend = (n.xy - nFlat.xy) * vec2(1.0, viewWidth / viewHeight) * (0.05 + 0.06 * (1.0 - cosI));
+    vec3 above;
+    above.r = texture(colortex0, clamp(texcoord + bend * 1.08, 0.001, 0.999)).r;
+    above.g = texture(colortex0, clamp(texcoord + bend, 0.001, 0.999)).g;
+    above.b = texture(colortex0, clamp(texcoord + bend * 0.92, 0.001, 0.999)).b;
+    // the inside of the surface mirrors the water below: the same blue-green as the water around you
+    vec3 Rw = mat3(gbufferModelViewInverse) * reflect(viewDir, n);
+    vec3 deep = underwaterFogColor(Rw) * mix(0.5, 1.0, skyLight);
     float window = smoothstep(0.58, 0.74, cosI);       // the critical angle of water is about 48 degrees
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosI, 5.0);
-    vec3 through = above * (1.0 - fresnel) * 0.9 + deep * fresnel;
-    vec3 result = mix(deep * 1.15, through, window);
-    // a faint bright edge where the window ends
-    result += getAmbientColor() * skyLight * 0.04 * smoothstep(0.5, 0.66, cosI) * (1.0 - window);
+    vec3 through = above * (1.0 - fresnel) * 0.92 + deep * fresnel;
+    vec3 result = mix(deep * 1.1, through, window);
+    // a soft bright rim where the window ends
+    result += getAmbientColor() * skyLight * 0.06 * smoothstep(0.5, 0.66, cosI) * (1.0 - window);
+#if !defined NETHER && !defined END
+    // the sun's glow through the window, spread by the ripples
+    vec3 T = refract(viewDir, n, 1.333);
+    if (dot(T, T) > 0.0) {
+        float mu = max(dot(normalize(T), normalize(shadowLightPosition)), 0.0);
+        result += getDirectLightColor() * pow(mu, 40.0) * 0.35 * skyLight * window;
+    }
+#endif
     return result;
 }
 
@@ -484,9 +501,36 @@ vec3 pnwAtmosphere(vec3 color, vec3 worldPos, vec3 viewDir, float dist, float ey
 #endif
 
 void main() {
-    vec3 color = texture(colortex0, texcoord).rgb;
-    if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
     float depth0 = texture(depthtex0, texcoord).r;
+    // the picture can be wobbled a little: gently under water, and by the hot air above nearby lava
+    vec2 colorUV = texcoord;
+#ifdef UNDERWATER_WOBBLE
+    if (isEyeInWater == 1) {
+        float tw = frameTimeCounter;
+        colorUV += vec2(sin(texcoord.y * 9.0 + tw * 1.6) + 0.5 * sin(texcoord.y * 23.0 - tw * 2.3),
+                        cos(texcoord.x * 7.0 + tw * 1.3) + 0.5 * cos(texcoord.x * 19.0 + tw * 2.1)) * 0.0012;
+    }
+#endif
+#ifdef HEAT_SHIMMER
+    if (depth0 >= 0.56 && isEyeInWater == 0) {
+        // the hot air rises: a pixel shimmers if there's lava on it or a little below it on screen
+        float heat = texture(colortex2, texcoord).b;
+        heat = max(heat, texture(colortex2, texcoord - vec2(0.0, 0.03)).b * 0.8);
+        heat = max(heat, texture(colortex2, texcoord - vec2(0.0, 0.07)).b * 0.45);
+    #ifdef NETHER
+        heat *= 0.5;   // whole lava seas: keep it gentle
+    #endif
+        if (heat > 0.004) {
+            vec2 hp = texcoord * vec2(viewWidth / viewHeight, 1.0) * 22.0;
+            float th = frameTimeCounter;
+            vec2 wob = vec2(sin(hp.y * 1.7 - th * 5.0 + sin(hp.x * 1.3)), cos(hp.x * 1.1 - th * 4.1 + sin(hp.y * 0.9)));
+            colorUV += wob * 0.0022 * heat;
+        }
+    }
+#endif
+    colorUV = clamp(colorUV, 0.0005, 0.9995);
+    vec3 color = texture(colortex0, colorUV).rgb;
+    if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
     vec4 data = texture(colortex1, texcoord);
 
     vec3 viewPos = screenToView(texcoord, depth0);
@@ -547,10 +591,19 @@ void main() {
     }
 #endif
     if (isEyeInWater == 1) {
-        // underwater: soft blue-green haze
-        vec3 uwCol = vec3(0.012, 0.065, 0.08) * (getAmbientColor() * 2.4 + getDirectLightColor() * 0.2 + 0.03);
-        vec3 transmit = exp(-vec3(0.30, 0.08, 0.06) * dist / WATER_CLARITY);
-        color = color * transmit + uwCol * (1.0 - exp(-dist * 0.12 / WATER_CLARITY));
+        // underwater: clear blue-green water. Red fades first, so things turn teal then blue with distance.
+        // Clear enough to see a sea monster coming ~20 blocks off; the near few blocks stay crisp.
+        vec3 playerDirU = mat3(gbufferModelViewInverse) * viewDir;
+        float uwK = UNDERWATER_FOG / WATER_CLARITY;
+    #if defined UNDERWATER_CAUSTICS && !defined NETHER && !defined END
+        if (depth0 < 1.0 && depth0 >= 0.56 && !isWater && !farLand)
+            color *= 1.0 + underwaterCaustics(playerDirU * dist, dist);
+    #endif
+        vec3 transmit = exp(-vec3(0.24, 0.065, 0.055) * dist * uwK);
+        color = color * transmit + underwaterFogColor(playerDirU) * (1.0 - exp(-dist * 0.075 * uwK));
+    #if defined UNDERWATER_GODRAYS && !defined NETHER && !defined END
+        color += underwaterRays(playerDirU, depth0 < 0.56 ? 0.0 : dist, ign(gl_FragCoord.xy), uwK);
+    #endif
     } else if (isEyeInWater == 2) {
         color = mix(color, vec3(1.2, 0.35, 0.05), 1.0 - exp(-dist * 0.8));
     } else if (depth0 < 1.0 || farLand) {
@@ -657,6 +710,13 @@ void main() {
         color = mix(color, slateDeck, deckMask * deckCover * (1.0 - nightS * 0.85));
     #endif
         color = mix(color, horizonHaze(viewDir, max(eyeSkyS, 0.35)), smoothstep(0.12, -0.02, dirY) * HORIZON_HAZE);
+    }
+#endif
+#if defined SNOW_PARTICLES && !defined NETHER && !defined END
+    // drifting snowflakes, in front of and behind what's nearby (the sky counts as infinitely far)
+    if (isEyeInWater == 0) {
+        float sceneDist = depth0 < 0.56 ? 0.0 : (depth0 >= 1.0 && !farLand ? 1e6 : dist);
+        color = drawSnow(color, normalize(mat3(gbufferModelViewInverse) * viewDir), sceneDist, snowAmount());
     }
 #endif
     if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
