@@ -55,7 +55,8 @@ void main() {
 #if !defined NETHER && !defined END
     if (isEyeInWater == 0 && shadowLightPosition.z < 0.0) {
         vec2 lightUV = viewToScreen(shadowLightPosition).xy;
-        const int SAMPLES = 7;   // dithered, so 7 looks like 10 and costs less on every pixel
+        const int SAMPLES = GODRAY_SAMPLES;   // dithered, so 7 looks like 10 and costs less on every pixel
+        float decay = pow(0.875, 7.0 / float(SAMPLES));   // the same fade along the ray at any sample count
         vec2 delta = (lightUV - texcoord) / float(SAMPLES) * 0.85;
         vec2 coord = texcoord + delta * ign(gl_FragCoord.xy);
 
@@ -69,7 +70,7 @@ void main() {
                 rays += step(1.0, texture(depthtex0, coord).r) * weight;
             #endif
             }
-            weight *= 0.875;
+            weight *= decay;
             coord += delta;
         }
         rays /= float(SAMPLES);
