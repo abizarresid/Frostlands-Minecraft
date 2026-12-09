@@ -31,69 +31,129 @@ float snowAmount() {
 #endif
 }
 
-// Snowflakes that live in the world, not on the screen. The air around you is cut into cells about 1.6 blocks
-// across, fixed to the world; some cells hold a flake. The whole field falls (about a block a second, faster in a
-// snowstorm) and drifts with the wind, and every flake flutters on its own. The view ray steps through the cells
+// How hard it is snowing, for blizzards: about 0.6 in any snowfall in a snowy biome, 1 in a snowy thunderstorm
+// (more with Blizzard Strength above 1). 0 in rain, in mild biomes, and with Blizzards off.
+float blizzardAmount() {
+#if defined NETHER || defined END || !defined BLIZZARDS
+    return 0.0;
+#else
+    float storm = rainStrength * (0.6 + 0.4 * thunderStrength);
+    return storm * smoothstep(0.3, 0.9, hearthCold) * BLIZZARD_STRENGTH;
+#endif
+}
+
+#if defined BLIZZARDS && !defined NETHER && !defined END
+// Blizzard whiteout: the snow-filled air closes in a few blocks out, and the sky goes white-grey. dist: how far away
+// this pixel is (very far for the sky). Only outdoors: from inside a house or a cave you aren't standing in the storm.
+vec3 blizzardFog(vec3 color, float dist, float amount) {
+    float outdoor = smoothstep(0.3, 0.8, eyeBrightnessSmooth.y / 240.0);
+    float fog = (1.0 - exp(-max(dist - 3.0, 0.0) * 0.05 * amount)) * min(amount, 1.0) * 0.92 * outdoor;
+    vec3 fogCol = vec3(luminance(getAmbientColor())) * vec3(0.90, 0.94, 1.0) * 1.5 + getDirectLightColor() * 0.04 + 0.002;
+    return mix(color, fogCol, fog);
+}
+#endif
+
+// One field of snowflakes that lives in the world, not on the screen. The air is cut into cells about 1.6 blocks
+// across, fixed to the world; some cells hold a flake. The whole field moves (offset: how far it has moved, in
+// blocks; vel: how fast it is moving now) and every flake flutters on its own. The view ray steps through the cells
 // near to far (a 3D DDA), so you walk past and through the flakes, near ones slide by faster than far ones, and a
 // tree or wall closer than a flake hides it. Costs one hash per cell crossed; SNOW_RANGE sets how far it looks.
-// worldDir: normalised view direction in world orientation. sceneDist: distance to what this pixel shows.
-vec3 drawSnow(vec3 color, vec3 worldDir, float sceneDist, float amount) {
-    if (amount <= 0.001) return color;
+// streak: seconds of motion blur (0 = round flakes; in a blizzard they streak along the wind).
+// T and add carry what's behind (still showing) and the light the flakes add.
+void snowField(inout float T, inout vec3 add, vec3 color, vec3 dir, float maxDist, vec3 offset, vec3 vel,
+               float chance, float streak, float flutter, float seed, vec3 flakeCol, vec3 flakeTorch, float pxAngle) {
     const float CELL = 1.6;
     const float PERIOD = 512.0;                                // the field repeats every 512 cells (keeps floats small)
     float t = frameTimeCounter;
-    // fixed speeds: the field's offset is speed * time, so a speed that followed the weather would make the whole
-    // field lurch hundreds of blocks while rain or snow sets in (time runs up to an hour)
-    const float fall = 0.95;                                   // blocks per second
-    const vec2 wind = vec2(0.22, 0.09);                        // a steady drift
-    // the camera in "field space": moving the camera up through the field = the field falling past it
-    vec3 ro = cameraPosition + vec3(-wind.x * t, fall * t, -wind.y * t);
-    ro = mod(ro, PERIOD * CELL);
-    vec3 pos = ro / CELL;
-    vec3 dir = worldDir;
-    dir = mix(dir, vec3(1e-4), lessThan(abs(dir), vec3(1e-4)));   // no division by zero below
+    // the camera in "field space": the field moving past the camera = the camera moving the other way through it
+    vec3 pos = mod(cameraPosition - offset, PERIOD * CELL) / CELL;
 
-    float pxAngle = 2.0 / (gbufferProjection[1][1] * viewHeight);  // how wide one pixel is, in radians
-    vec3 flakeCol = vec3(0.92, 0.95, 1.0) * (getAmbientColor() * 2.2 + getDirectLightColor() * 0.30 + 0.004);
-    vec3 flakeTorch = winterTorch(eyeBrightnessSmooth.x / 240.0) * 0.4;
-    float chance = clamp(amount, 0.0, 3.0) * 0.055;
-    float maxDist = min(sceneDist, float(SNOW_RANGE));
+    // the streak: along the field's motion as seen across the view ray, half its length either side of the flake
+    vec3 sv = vel - dir * dot(vel, dir);
+    float svLen = length(sv);
+    vec3 su = svLen > 1e-4 ? sv / svLen : vec3(0.0, 1.0, 0.0);
+    float halfLen = min(svLen * streak, 0.3);                  // blocks (kept inside the flake's cell)
 
     vec3 cell = floor(pos);
     vec3 stp = sign(dir);
     vec3 tDelta = abs(1.0 / dir);
     vec3 tMax = (cell + max(stp, 0.0) - pos) / dir;
-    float T = 1.0;                                             // how much of what's behind still shows
-    vec3 add = vec3(0.0);
     for (int i = 0; i < SNOW_RANGE * 2; i++) {
-        float tEnter = min(min(tMax.x, tMax.y), tMax.z);       // where the ray leaves this cell, in cells
-        vec3 id = mod(cell, PERIOD);
+        float tExit = min(min(tMax.x, tMax.y), tMax.z);        // where the ray leaves this cell, in cells
+        vec3 id = mod(cell, PERIOD) + seed;
         float h = hash13(id);
         if (h < chance) {
             // where the flake sits in its cell, and its own flutter (side to side, and bobbing as it falls)
             vec3 j = vec3(hash13(id + 7.31), hash13(id + 13.17), hash13(id + 29.53)) - 0.5;
             float ph = h * 97.0;
-            vec3 c = cell + 0.5 + j * 0.55 + vec3(sin(t * 1.7 + ph) * 0.16, sin(t * 1.1 + ph * 1.7) * 0.14, cos(t * 1.4 + ph * 0.6) * 0.16);
+            vec3 c = cell + 0.5 + j * (0.55 - halfLen) + flutter * vec3(sin(t * 1.7 + ph) * 0.16, sin(t * 1.1 + ph * 1.7) * 0.14, cos(t * 1.4 + ph * 0.6) * 0.16);
             float tc = dot(c - pos, dir);                      // closest point on the ray to the flake, in cells
             float dist = tc * CELL;                            // in blocks
             if (dist > 0.35 && dist < maxDist) {
-                float off = length(pos + dir * tc - c) * CELL; // blocks between the ray and the flake
+                vec3 w = (pos + dir * tc - c) * CELL;          // from the flake to the ray, in blocks
+                float along = dot(w, su);
+                float beyond = max(abs(along) - halfLen, 0.0);
+                float off = sqrt(max(dot(w, w) - along * along, 0.0) + beyond * beyond);
                 float rFlake = 0.04 + 0.025 * hash13(id + 3.3);
                 float r = max(rFlake, pxAngle * dist * 0.9);   // never thinner than a pixel (or it would crawl)
                 float flake = smoothstep(r, r * 0.25, off);
                 float a = flake * clamp(rFlake / r, 0.3, 1.0) * exp(-dist * 0.045) * smoothstep(0.35, 0.9, dist) * 0.85;
+                a *= rFlake / (rFlake + halfLen * 0.35);       // a streak spreads the same flake over more sky
                 vec3 fc = flakeCol + flakeTorch * exp(-dist * 0.12);
                 fc = max(fc, color * 1.6 + 0.0015);            // a flake is always a little brighter than what's behind
                 add += T * a * fc;
                 T *= 1.0 - a;
             }
         }
-        if (tEnter * CELL > maxDist || T < 0.05) break;
+        if (tExit * CELL > maxDist || T < 0.05) break;
         // step into the next cell
         if (tMax.x < tMax.y && tMax.x < tMax.z) { cell.x += stp.x; tMax.x += tDelta.x; }
         else if (tMax.y < tMax.z)               { cell.y += stp.y; tMax.y += tDelta.y; }
         else                                    { cell.z += stp.z; tMax.z += tDelta.z; }
     }
+}
+
+// Drifting snowflakes. Calm weather: one field drifting down at about a block a second. A blizzard (blizzard from
+// blizzardAmount()) swaps in a second field driven sideways by gusting wind, with faster, slanting, streaking flakes.
+// The two fields have fixed speeds and cross-fade: a field's position is speed * time, so a speed that followed the
+// weather would make the whole field lurch hundreds of blocks while a storm sets in (time runs up to an hour).
+// worldDir: normalised view direction in world orientation. sceneDist: distance to what this pixel shows.
+vec3 drawSnow(vec3 color, vec3 worldDir, float sceneDist, float amount, float blizzard) {
+    if (amount <= 0.001) return color;
+    float t = frameTimeCounter;
+    vec3 dir = worldDir;
+    dir = mix(dir, vec3(1e-4), lessThan(abs(dir), vec3(1e-4)));   // no division by zero in the DDA
+
+    float pxAngle = 2.0 / (gbufferProjection[1][1] * viewHeight);  // how wide one pixel is, in radians
+    vec3 flakeCol = vec3(0.92, 0.95, 1.0) * (getAmbientColor() * 2.2 + getDirectLightColor() * 0.30 + 0.004);
+    vec3 flakeTorch = winterTorch(eyeBrightnessSmooth.x / 240.0) * 0.4;
+    float chance = clamp(amount, 0.0, 3.0) * 0.055;
+    float maxDist = min(sceneDist, float(SNOW_RANGE));
+    float storm = smoothstep(0.3, 0.55, blizzard);             // 0 = calm drift, 1 = the blizzard field (both only while it changes)
+
+    float T = 1.0;                                             // how much of what's behind still shows
+    vec3 add = vec3(0.0);
+    if (storm < 0.999) {
+        const float fall = 0.95;                               // blocks per second
+        const vec2 wind = vec2(0.22, 0.09);                    // a steady drift
+        vec3 vel = vec3(wind.x, -fall, wind.y);
+        snowField(T, add, color, dir, maxDist, vel * t, vel, chance * (1.0 - storm), 0.0, 1.0, 0.0,
+                  flakeCol, flakeTorch, pxAngle);
+    }
+#ifdef BLIZZARDS
+    if (storm > 0.001) {
+        // wind of 3-6 blocks a second in slow gusts (offset = the integral of the speed, so gusts don't jolt it)
+        const vec2 wdir = vec2(0.925, 0.380);
+        float hOff = 4.5 * t + 3.0 * sin(t * 0.5);
+        float hVel = 4.5 + 1.5 * cos(t * 0.5);
+        const float fall = 2.2;
+        vec3 off = vec3(wdir.x * hOff, -fall * t, wdir.y * hOff);
+        vec3 vel = vec3(wdir.x * hVel, -fall, wdir.y * hVel);
+        float b = clamp(blizzard, 0.0, 1.5);
+        snowField(T, add, color, dir, maxDist, off, vel, chance * storm * (1.0 + 0.8 * b), 0.045 * b, 0.35, 101.0,
+                  flakeCol, flakeTorch, pxAngle);
+    }
+#endif
     return color * T + add;
 }
 

@@ -716,11 +716,21 @@ void main() {
         color = mix(color, horizonHaze(viewDir, max(eyeSkyS, 0.35)), smoothstep(0.12, -0.02, dirY) * HORIZON_HAZE);
     }
 #endif
+#if defined BLIZZARDS && !defined NETHER && !defined END
+    // a blizzard: the air fills with snow a few blocks out and the sky turns white-grey
+    float blizzard = blizzardAmount();
+    if (isEyeInWater == 0 && blizzard > 0.001) {
+        float fogDist = depth0 < 0.56 ? 0.0 : (depth0 >= 1.0 && !farLand ? 1e5 : dist);
+        color = blizzardFog(color, fogDist, blizzard);
+    }
+#else
+    float blizzard = 0.0;
+#endif
 #if defined SNOW_PARTICLES && !defined NETHER && !defined END
     // drifting snowflakes, in front of and behind what's nearby (the sky counts as infinitely far)
     if (isEyeInWater == 0) {
         float sceneDist = depth0 < 0.56 ? 0.0 : (depth0 >= 1.0 && !farLand ? 1e6 : dist);
-        color = drawSnow(color, normalize(mat3(gbufferModelViewInverse) * viewDir), sceneDist, snowAmount());
+        color = drawSnow(color, normalize(mat3(gbufferModelViewInverse) * viewDir), sceneDist, snowAmount(), blizzard);
     }
 #endif
     if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);

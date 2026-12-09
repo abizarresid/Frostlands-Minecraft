@@ -15,6 +15,7 @@ uniform vec3 fogColor;
 
 uniform float frameTimeCounter;
 uniform float rainStrength;
+uniform float thunderStrength;   // Iris: 0..1 in a thunderstorm (0 if the loader doesn't provide it)
 uniform float nightVision;
 uniform float viewWidth;
 uniform float viewHeight;
