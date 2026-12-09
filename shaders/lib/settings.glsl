@@ -115,6 +115,8 @@ const float shadowDistanceRenderMul = 1.0;
 #define BLIZZARD_STRENGTH 1.0   // [0.5 0.75 1.0 1.25 1.5]
 #define FROST_EDGES                   // frost creeps in at the screen edges in cold, dark places (strongest at night and in snowy biomes)
 #define FROST_STRENGTH 1.0      // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define FROSTY_BREATH                 // a soft puff of breath at the bottom of the screen every few seconds in cold biomes (quicker and bigger when sprinting)
+#define BREATH_STRENGTH 1.0     // [0.5 0.75 1.0 1.25 1.5 2.0]
 
 // Winter sky
 #define AURORA                        // northern lights: slow green and violet curtains low in the northern sky on clear nights in cold biomes

@@ -21,7 +21,7 @@ uniform sampler2D colortex0;
 in vec2 texcoord;
 
 #include "/lib/sky.glsl"
-#ifdef FROST_EDGES
+#if defined FROST_EDGES || defined FROSTY_BREATH
 #include "/lib/winter.glsl"
 #endif
 
@@ -826,6 +826,11 @@ void main() {
     color = mix(perChannel, min(huePreserving, 1.0), 0.45);
 
     color = applyLook(color, texcoord);   // grading per Look Style (Classic = the original grade)
+#ifdef FROSTY_BREATH
+    // your breath in the cold, behind the frost on the "glass"
+    float breathAmt = breathAmount();
+    if (breathAmt > 0.01) color = applyBreath(color, texcoord, breathAmt);
+#endif
 #ifdef FROST_EDGES
     color = applyFrost(color, texcoord, frost);
 #endif

@@ -225,6 +225,63 @@ vec3 applyFrost(vec3 color, vec2 uv, vec2 mask) {
 }
 
 // --------------------------------------------------------------------------------------------------------------
+// Frosty breath
+// --------------------------------------------------------------------------------------------------------------
+// 0..1: in cold biomes, out of the water, not right by a fire; a little stronger at night. hearthPace
+// (shaders.properties) is 1 while you move faster than walking pace (sprinting), eased.
+float breathAmount() {
+#if defined NETHER || defined END
+    return 0.0;
+#else
+    if (isEyeInWater != 0) return 0.0;
+    float fire = smoothstep(0.55, 0.9, eyeBrightnessSmooth.x / 240.0);
+    float night = getNightFactor(getSunHeight());
+    return coldAmount() * (1.0 - 0.8 * fire) * mix(0.75, 1.0, night) * BREATH_STRENGTH;
+#endif
+}
+
+// One puff of breath, age 0..1 over its life. p: screen position from the bottom centre, in screen heights.
+float breathPuff(vec2 p, float age, float seed, float size) {
+    if (age <= 0.0 || age >= 1.0) return 0.0;
+    // it leaves just below the bottom of the screen, rises a little, drifts to one side and spreads out
+    vec2 c = vec2((seed - 0.5) * 0.08 + (seed - 0.5) * age * 0.10, -0.05 + age * 0.15 * size);
+    float r = (0.06 + age * 0.14) * size;
+    vec2 d = (p - c) / r;
+    float m = exp(-dot(d, d) * 1.8);
+    if (m < 0.01) return 0.0;
+    // wispy, not a round blob: two layers of noise that slowly churn as it spreads
+    float n = valueNoise(p * 9.0 / size + vec2(seed * 13.0, -age * 2.0)) * 0.6
+            + valueNoise(p * 21.0 / size + vec2(seed * 7.0 + age * 1.5, 3.1)) * 0.4;
+    float life = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.25, 1.0, age));
+    return m * smoothstep(0.25, 0.75, n) * life;
+}
+
+// Paint the breath over the final image (colour 0..1, after tone mapping). amount = breathAmount().
+// Every few seconds a soft puff at the bottom of the screen; sprinting: quicker, bigger puffs.
+vec3 applyBreath(vec3 color, vec2 uv, float amount) {
+    vec2 p = vec2((uv.x - 0.5) * viewWidth / viewHeight, uv.y);
+    if (abs(p.x) > 0.45 || p.y > 0.42) return color;       // only near the bottom middle of the screen
+    float t = frameTimeCounter;
+    // calm: one breath about every 4.2 s, each lasting ~1.8 s, started at a slightly different moment each time
+    float calmN = floor(t / 4.2);
+    float calmSeed = hash12(vec2(calmN, 5.3));
+    float calm = breathPuff(p, (t - calmN * 4.2 - calmSeed * 0.9) / 1.8, calmSeed, 1.0);
+    // sprinting: hard breaths about every 1.7 s, bigger and quicker (a separate rhythm, so nothing jumps when you
+    // start or stop running; the two fade into each other)
+    float runN = floor(t / 1.7);
+    float runSeed = hash12(vec2(runN, 11.9));
+    float run = breathPuff(p, (t - runN * 1.7 - runSeed * 0.3) / 1.2, runSeed, 1.3);
+    float pace = clamp(hearthPace, 0.0, 1.0);
+    float m = clamp(calm * (1.0 - 0.6 * pace) + run * pace, 0.0, 1.0) * amount;
+    if (m <= 0.001) return color;
+    // a soft, pale haze lit like the air around you: faint at night and in caves, never a bright white blob
+    float eyeSky = eyeBrightnessSmooth.y / 240.0;
+    float light = clamp(eyeSky * (0.25 + 0.75 * getDayFactor(getSunHeight())) + eyeBrightnessSmooth.x / 240.0 * 0.6, 0.12, 1.0);
+    vec3 haze = mix(color, vec3(luminance(color)), 0.4) + vec3(0.86, 0.90, 0.95) * 0.16 * light;
+    return mix(color, haze, m * 0.30);
+}
+
+// --------------------------------------------------------------------------------------------------------------
 // Glassy, frosty ice
 // --------------------------------------------------------------------------------------------------------------
 // Keeps the vanilla texture (lit = the normally lit block) and adds: a sky reflection that grows at glancing
