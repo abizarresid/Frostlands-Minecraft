@@ -1,9 +1,8 @@
 // Winter: how cold it is where you stand, drifting snowflakes, frost on the screen edges, and glassy ice.
 // Needs: sky.glsl (and common.glsl, uniforms.glsl before it).
 
-// 1 in snowy biomes, 0 in mild ones, below 0 in hot ones (deserts, savannas). Worked out from the biome in
+// hearthCold (uniforms.glsl): 1 in snowy biomes, 0 in mild ones, below 0 in hot ones. Worked out from the biome in
 // shaders.properties and eased over several seconds, so crossing a biome border fades snow and frost in and out.
-uniform float hearthCold;
 
 // torchlight colour, the same curve as lighting.glsl (that file isn't included everywhere this one is)
 vec3 winterTorch(float b) { return TORCH_COLOR * (pow(b, 3.0) * 1.5 + pow(b, 8.0) * 1.6) * TORCH_BRIGHTNESS; }

@@ -25,3 +25,7 @@ uniform int isEyeInWater;
 uniform int frameCounter;
 uniform int worldTime;
 uniform ivec2 eyeBrightnessSmooth;
+
+// Custom (shaders.properties): 1 in snowy biomes, 0 in mild ones, below 0 in hot ones (deserts, savannas); eased
+// over several seconds, so crossing a biome border fades snow, frost and the aurora in and out.
+uniform float hearthCold;

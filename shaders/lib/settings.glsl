@@ -111,3 +111,8 @@ const float shadowDistanceRenderMul = 1.0;
 #define SNOW_RANGE 16           // [12 16 24 32]  how far out you see snowflakes, in blocks (further costs more)
 #define FROST_EDGES                   // frost creeps in at the screen edges in cold, dark places (strongest at night and in snowy biomes)
 #define FROST_STRENGTH 1.0      // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+
+// Winter sky
+#define AURORA                        // northern lights: slow green and violet curtains low in the northern sky on clear nights in cold biomes
+#define AURORA_BRIGHTNESS 1.0   // [0.5 0.75 1.0 1.25 1.5 2.0]
+#define AURORA_QUALITY 0        // [0 1 2]  0 = fast (6 layers, a little grainy), 1 = smooth (10), 2 = smoothest (16)
