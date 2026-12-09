@@ -7,6 +7,8 @@
 #define SUN_BRIGHTNESS 1.0      // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
 #define AMBIENT_BRIGHTNESS 1.0  // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
 #define TORCH_BRIGHTNESS 1.0    // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
+#define FIRELIGHT_FLICKER             // light from torches, lanterns and fires flickers gently and warms colours a little nearby
+#define FIRELIGHT_STRENGTH 1.0  // [0.5 0.75 1.0 1.5 2.0]
 #define SHADOW_SOFTNESS 1.0     // [0.5 0.75 1.0 1.5 2.0 3.0]
 #define SHADOWS                       // sun shadows: the biggest single cost (the world is drawn a second time)
 #define SHADOW_SAMPLES 1        // [1 4 8]
