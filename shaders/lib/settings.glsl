@@ -108,5 +108,6 @@ const float shadowDistanceRenderMul = 1.0;
 #define HEAT_SHIMMER                  // the air wobbles above nearby lava
 #define SNOW_PARTICLES                // drifting snowflakes in the air; most in snowy biomes, at night and when it snows
 #define SNOW_AMOUNT 1.0         // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
+#define SNOW_RANGE 16           // [12 16 24 32]  how far out you see snowflakes, in blocks (further costs more)
 #define FROST_EDGES                   // frost creeps in at the screen edges in cold, dark places (strongest at night and in snowy biomes)
 #define FROST_STRENGTH 1.0      // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]

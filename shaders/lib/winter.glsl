@@ -32,58 +32,70 @@ float snowAmount() {
 #endif
 }
 
-// Snowflakes on four invisible cylinders around you (4, 8, 16 and 32 blocks out). Each cylinder is cut into cells
-// of about a block, some of which hold one flake. Flakes behind the scene (a tree or wall closer than the cylinder)
-// are hidden, so they fall in front of nearby things and behind them correctly. Cheap: no texture reads, one atan.
+// Snowflakes that live in the world, not on the screen. The air around you is cut into cells about 1.6 blocks
+// across, fixed to the world; some cells hold a flake. The whole field falls (about a block a second, faster in a
+// snowstorm) and drifts with the wind, and every flake flutters on its own. The view ray steps through the cells
+// near to far (a 3D DDA), so you walk past and through the flakes, near ones slide by faster than far ones, and a
+// tree or wall closer than a flake hides it. Costs one hash per cell crossed; SNOW_RANGE sets how far it looks.
 // worldDir: normalised view direction in world orientation. sceneDist: distance to what this pixel shows.
 vec3 drawSnow(vec3 color, vec3 worldDir, float sceneDist, float amount) {
     if (amount <= 0.001) return color;
-    float hz = length(worldDir.xz);
-    if (hz < 0.12) return color;                               // straight up or down: no flakes (the cylinders squash)
-    float ang = atan(worldDir.z, worldDir.x) * 0.15915494 + 0.5;   // 0..1 around you, fixed to the world
-    float pxAngle = 2.0 / (gbufferProjection[1][1] * viewHeight); // how wide one pixel is, in radians
+    const float CELL = 1.6;
+    const float PERIOD = 512.0;                                // the field repeats every 512 cells (keeps floats small)
     float t = frameTimeCounter;
+    // fixed speeds: the field's offset is speed * time, so a speed that followed the weather would make the whole
+    // field lurch hundreds of blocks while rain or snow sets in (time runs up to an hour)
+    const float fall = 0.95;                                   // blocks per second
+    const vec2 wind = vec2(0.22, 0.09);                        // a steady drift
+    // the camera in "field space": moving the camera up through the field = the field falling past it
+    vec3 ro = cameraPosition + vec3(-wind.x * t, fall * t, -wind.y * t);
+    ro = mod(ro, PERIOD * CELL);
+    vec3 pos = ro / CELL;
+    vec3 dir = worldDir;
+    dir = mix(dir, vec3(1e-4), lessThan(abs(dir), vec3(1e-4)));   // no division by zero below
 
-    // the flakes are lit like snow: sky light, a little sun or moon, and torchlight near you
+    float pxAngle = 2.0 / (gbufferProjection[1][1] * viewHeight);  // how wide one pixel is, in radians
     vec3 flakeCol = vec3(0.92, 0.95, 1.0) * (getAmbientColor() * 2.2 + getDirectLightColor() * 0.30 + 0.004);
-    vec3 flakeTorch = winterTorch(eyeBrightnessSmooth.x / 240.0) * 0.4;   // a fire near you lights only the near flakes
-    float vertFade = smoothstep(0.12, 0.35, hz);
-    float density = clamp(amount, 0.0, 3.0);
+    vec3 flakeTorch = winterTorch(eyeBrightnessSmooth.x / 240.0) * 0.4;
+    float chance = clamp(amount, 0.0, 3.0) * 0.055;
+    float maxDist = min(sceneDist, float(SNOW_RANGE));
 
-    // far to near, so near flakes sit on top
-    for (int i = 3; i >= 0; i--) {
-        float R = 4.0 * exp2(float(i));
-        float rayLen = R / hz;
-        if (rayLen > sceneDist) continue;                     // this cylinder is behind the scene here
-        vec3 p = worldDir * rayLen;
-        const float CELL = 1.1;
-        float cells = floor(6.2831853 * R / CELL);
-        float fi = float(i);
-        // falling at about a block a second (a bit faster in a snowstorm), swaying in the wind
-        float fall = t * (0.9 + 0.18 * fi + rainStrength * 0.8);
-        float y = (p.y + cameraPosition.y + fall) / CELL;
-        float sway = sin(t * 0.55 + y * 0.45 + fi * 1.7) * 0.35 + t * 0.06 * (1.0 + rainStrength);
-        vec2 g = vec2(ang * cells + sway, y);
-        vec2 id = floor(g);
-        id.x = mod(id.x, cells);                              // no seam where the circle closes
-        float h = hash12(id + fi * 37.17);
-        float chance = density * 0.18 * (1.0 - fi * 0.15);
-        if (h > chance) continue;
-        vec2 jitter = vec2(hash12(id + 7.31 + fi), hash12(id + 13.17 + fi)) - 0.5;
-        jitter = jitter * 0.6 + vec2(sin(t * 1.3 + h * 61.0), cos(t * 0.9 + h * 37.0)) * 0.12;
-        vec2 d = fract(g) - 0.5 - jitter;
-        // a flake is about 0.05 blocks across, but never thinner than a pixel (or it would sparkle and crawl)
-        float pxCells = pxAngle * rayLen / CELL;
-        float rFlake = (0.045 + 0.02 * hash12(id + 3.3)) / CELL;
-        float r = max(rFlake, pxCells * 0.9);
-        float flake = smoothstep(r, r * 0.25, length(d));
-        // tiny far flakes are fainter, and the haze swallows the farthest ones
-        float alpha = flake * clamp(rFlake / r, 0.35, 1.0) * exp(-rayLen * 0.025) * vertFade * 0.85;
-        // a flake catches light: always a little brighter than what's behind it, so it shows at night too
-        vec3 fc = flakeCol + flakeTorch * exp(-rayLen * 0.12);
-        color = mix(color, max(fc, color * 1.6 + 0.0015), alpha);
+    vec3 cell = floor(pos);
+    vec3 stp = sign(dir);
+    vec3 tDelta = abs(1.0 / dir);
+    vec3 tMax = (cell + max(stp, 0.0) - pos) / dir;
+    float T = 1.0;                                             // how much of what's behind still shows
+    vec3 add = vec3(0.0);
+    for (int i = 0; i < SNOW_RANGE * 2; i++) {
+        float tEnter = min(min(tMax.x, tMax.y), tMax.z);       // where the ray leaves this cell, in cells
+        vec3 id = mod(cell, PERIOD);
+        float h = hash13(id);
+        if (h < chance) {
+            // where the flake sits in its cell, and its own flutter (side to side, and bobbing as it falls)
+            vec3 j = vec3(hash13(id + 7.31), hash13(id + 13.17), hash13(id + 29.53)) - 0.5;
+            float ph = h * 97.0;
+            vec3 c = cell + 0.5 + j * 0.55 + vec3(sin(t * 1.7 + ph) * 0.16, sin(t * 1.1 + ph * 1.7) * 0.14, cos(t * 1.4 + ph * 0.6) * 0.16);
+            float tc = dot(c - pos, dir);                      // closest point on the ray to the flake, in cells
+            float dist = tc * CELL;                            // in blocks
+            if (dist > 0.35 && dist < maxDist) {
+                float off = length(pos + dir * tc - c) * CELL; // blocks between the ray and the flake
+                float rFlake = 0.04 + 0.025 * hash13(id + 3.3);
+                float r = max(rFlake, pxAngle * dist * 0.9);   // never thinner than a pixel (or it would crawl)
+                float flake = smoothstep(r, r * 0.25, off);
+                float a = flake * clamp(rFlake / r, 0.3, 1.0) * exp(-dist * 0.045) * smoothstep(0.35, 0.9, dist) * 0.85;
+                vec3 fc = flakeCol + flakeTorch * exp(-dist * 0.12);
+                fc = max(fc, color * 1.6 + 0.0015);            // a flake is always a little brighter than what's behind
+                add += T * a * fc;
+                T *= 1.0 - a;
+            }
+        }
+        if (tEnter * CELL > maxDist || T < 0.05) break;
+        // step into the next cell
+        if (tMax.x < tMax.y && tMax.x < tMax.z) { cell.x += stp.x; tMax.x += tDelta.x; }
+        else if (tMax.y < tMax.z)               { cell.y += stp.y; tMax.y += tDelta.y; }
+        else                                    { cell.z += stp.z; tMax.z += tDelta.z; }
     }
-    return color;
+    return color * T + add;
 }
 
 // --------------------------------------------------------------------------------------------------------------
