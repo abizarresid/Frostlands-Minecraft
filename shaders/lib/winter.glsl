@@ -24,8 +24,9 @@ float snowAmount() {
     float cold = coldAmount();
     float eyeSky = eyeBrightnessSmooth.y / 240.0;
     float outdoor = smoothstep(0.35, 0.8, eyeSky);
-    float a = mix(0.15, 1.0, cold) * mix(0.7, 1.0, night);
-    a *= 1.0 + rainStrength * cold * 1.6;           // snowing: a proper snowfall
+    // Under a clear sky only a few stray flakes drift about (blown off trees and roofs); real snowfall needs weather.
+    float a = mix(0.03, 0.3, cold) * mix(0.85, 1.0, night);
+    a += rainStrength * cold * 1.9;                 // snowing: a proper snowfall
     a *= 1.0 - rainStrength * (1.0 - cold);         // raining in a mild biome: rain, not snow
     return a * outdoor * (1.0 - warmAmount()) * SNOW_AMOUNT;
 #endif
@@ -86,21 +87,30 @@ void snowField(inout float T, inout vec3 add, vec3 color, vec3 dir, float maxDis
             // where the flake sits in its cell, and its own flutter (side to side, and bobbing as it falls)
             vec3 j = vec3(hash13(id + 7.31), hash13(id + 13.17), hash13(id + 29.53)) - 0.5;
             float ph = h * 97.0;
-            vec3 c = cell + 0.5 + j * (0.55 - halfLen) + flutter * vec3(sin(t * 1.7 + ph) * 0.16, sin(t * 1.1 + ph * 1.7) * 0.14, cos(t * 1.4 + ph * 0.6) * 0.16);
+            // every flake sways at its own slow pace, wide and lazy, the way real flakes drift and tumble
+            float fr = 0.55 + 0.5 * hash13(id + 41.7);
+            vec3 c = cell + 0.5 + j * (0.45 - halfLen) + flutter * vec3(sin(t * fr + ph) * 0.22, sin(t * fr * 1.3 + ph * 1.7) * 0.10, cos(t * fr * 0.8 + ph * 0.6) * 0.22);
             float tc = dot(c - pos, dir);                      // closest point on the ray to the flake, in cells
             float dist = tc * CELL;                            // in blocks
-            if (dist > 0.35 && dist < maxDist) {
+            if (dist > 0.3 && dist < maxDist) {
                 vec3 w = (pos + dir * tc - c) * CELL;          // from the flake to the ray, in blocks
                 float along = dot(w, su);
                 float beyond = max(abs(along) - halfLen, 0.0);
                 float off = sqrt(max(dot(w, w) - along * along, 0.0) + beyond * beyond);
-                float rFlake = 0.04 + 0.025 * hash13(id + 3.3);
+                // mostly tiny flakes, now and then a bigger clump
+                float rFlake = 0.02 + 0.05 * pow(hash13(id + 3.3), 3.0);
                 float r = max(rFlake, pxAngle * dist * 0.9);   // never thinner than a pixel (or it would crawl)
-                float flake = smoothstep(r, r * 0.25, off);
-                float a = flake * clamp(rFlake / r, 0.3, 1.0) * exp(-dist * 0.045) * smoothstep(0.35, 0.9, dist) * 0.85;
+                // flakes right in front of your eyes are out of focus: a bigger, much fainter soft blur, so they
+                // don't crowd the screen
+                float focus = smoothstep(0.5, 2.5, dist);
+                r *= mix(2.0, 1.0, focus);
+                float q = off / r;
+                float flake = exp(-q * q * 2.5);               // soft edge, no hard disc
+                float a = flake * clamp(rFlake / r, 0.15, 1.0) * exp(-dist * 0.045) * mix(0.2, 1.0, focus) * 0.8;
                 a *= rFlake / (rFlake + halfLen * 0.35);       // a streak spreads the same flake over more sky
                 vec3 fc = flakeCol + flakeTorch * exp(-dist * 0.12);
-                fc = max(fc, color * 1.6 + 0.0015);            // a flake is always a little brighter than what's behind
+                // lit like snow: white against dark trees, only a touch brighter than a bright sky (not glowing)
+                fc = max(fc, color * 1.08 + 0.001);
                 add += T * a * fc;
                 T *= 1.0 - a;
             }
@@ -127,17 +137,22 @@ vec3 drawSnow(vec3 color, vec3 worldDir, float sceneDist, float amount, float bl
     float pxAngle = 2.0 / (gbufferProjection[1][1] * viewHeight);  // how wide one pixel is, in radians
     vec3 flakeCol = vec3(0.92, 0.95, 1.0) * (getAmbientColor() * 2.2 + getDirectLightColor() * 0.30 + 0.004);
     vec3 flakeTorch = winterTorch(eyeBrightnessSmooth.x / 240.0) * 0.4;
-    float chance = clamp(amount, 0.0, 3.0) * 0.055;
+    float chance = clamp(amount, 0.0, 3.0) * 0.045;
     float maxDist = min(sceneDist, float(SNOW_RANGE));
     float storm = smoothstep(0.3, 0.55, blizzard);             // 0 = calm drift, 1 = the blizzard field (both only while it changes)
 
     float T = 1.0;                                             // how much of what's behind still shows
     vec3 add = vec3(0.0);
     if (storm < 0.999) {
-        const float fall = 0.95;                               // blocks per second
+        // Two fields falling at different speeds, so the snow doesn't come down as one rigid sheet: light flakes
+        // drift slowly, heavier ones overtake them. The faster field only reaches part way out (far flakes barely
+        // move on screen anyway), which keeps the cost down.
         const vec2 wind = vec2(0.22, 0.09);                    // a steady drift
-        vec3 vel = vec3(wind.x, -fall, wind.y);
-        snowField(T, add, color, dir, maxDist, vel * t, vel, chance * (1.0 - storm), 0.0, 1.0, 0.0,
+        vec3 velA = vec3(wind.x, -0.8, wind.y);                // blocks per second
+        snowField(T, add, color, dir, maxDist, velA * t, velA, chance * 0.55 * (1.0 - storm), 0.0, 1.0, 0.0,
+                  flakeCol, flakeTorch, pxAngle);
+        vec3 velB = vec3(wind.x * 1.4, -1.3, wind.y * 0.6);
+        snowField(T, add, color, dir, maxDist * 0.6, velB * t, velB, chance * 0.45 * (1.0 - storm), 0.0, 0.7, 57.0,
                   flakeCol, flakeTorch, pxAngle);
     }
 #ifdef BLIZZARDS
