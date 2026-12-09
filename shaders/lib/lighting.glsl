@@ -19,6 +19,31 @@ float fireFlicker(vec3 worldPos, float dist) {
 }
 #endif
 
+#ifdef TWINKLE_LIGHTS
+// Christmas lights: lanterns, sea lanterns, glowstone, shroomlights, lamps, candles, end rods and copper bulbs
+// (ID_TWINKLE) twinkle softly at night, each at its own pace and phase (from a hash of its block), so a string of them
+// never pulses together. A smooth noise in time, one beat every ~1.5-3 s, plus a slower swell: their own glow goes
+// between about 0.65x and 1.35x, never strobing. By night they also glow a little brighter, more so far away
+// (1.15x near, up to 1.5x from ~100 blocks), so the bloom picks them out and a village reads as lit up from a hill.
+// Only the light itself twinkles (its glow, and the block light on its own faces): the light it casts around it is
+// block light, which Firelight Flicker owns.
+// worldPos: absolute world position. worldNormal: this face's normal (to find the block the face belongs to).
+float lightTwinkle(vec3 worldPos, vec3 worldNormal, float dist) {
+#if defined NETHER || defined END
+    return 1.0;
+#else
+    float night = getNightFactor(getSunHeight());
+    if (night <= 0.001) return 1.0;
+    float h = hash13(floor(worldPos - worldNormal * 0.02) + 0.5);
+    float t = frameTimeCounter * (0.35 + 0.35 * h) + h * 61.0;            // its own speed and phase
+    float n = valueNoise(vec2(t, h * 37.0)) * 0.7 + (0.5 + 0.5 * sin(t * 1.7 + h * 6.2832)) * 0.3;
+    float twinkle = 1.0 + (n - 0.5) * 0.7 * TWINKLE_STRENGTH;
+    float festive = 1.15 + 0.35 * smoothstep(24.0, 96.0, dist);   // a slight bloom boost, more far away
+    return max(mix(1.0, twinkle * festive, night), 0.0);
+#endif
+}
+#endif
+
 // albedo: linear colour. lm: (block light, sky light) in 0..1. snowOver: 0..1, how much of this spot is under settled
 // snow (Snow Cover): snow on leaves is lit like a snow block, not like light passing through a leaf.
 vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNormal, vec2 lm, int id, bool hasNormal,
@@ -60,12 +85,22 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 #endif
 
     vec3 torch = getTorchLight(lm.x);
+#ifdef TWINKLE_LIGHTS
+    float twinkle = 1.0;
+    if (id == ID_TWINKLE) {
+        twinkle = lightTwinkle(playerPos + cameraPosition, worldNormal, length(playerPos));
+        torch *= twinkle;
+    }
+#endif
     vec3 minLight = vec3(0.005, 0.006, 0.008) + nightVision * vec3(0.25);
 
 #ifdef FIRELIGHT_FLICKER
     vec3 lit = albedo * (direct + skyAmbient + minLight);
     if (lm.x > 0.02) {
         float fireDist = length(playerPos);
+    #ifdef TWINKLE_LIGHTS
+        if (id != ID_TWINKLE)   // a twinkling light's own faces twinkle instead (above), so the two don't beat
+    #endif
         torch *= fireFlicker(playerPos + cameraPosition, fireDist);
         // what the fire lights looks a little warmer and richer: warm colours glow, cold ones dull slightly
         float warm = smoothstep(0.35, 0.9, lm.x) * 0.5 * FIRELIGHT_STRENGTH;
@@ -77,12 +112,16 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 #endif
 
 #ifdef LAVA_GLOW
-    if (id == ID_EMISSIVE) {
+    if (id == ID_EMISSIVE || id == ID_TWINKLE) {
 #else
-    if (id == ID_EMISSIVE || id == ID_LAVA) {
+    if (id == ID_EMISSIVE || id == ID_TWINKLE || id == ID_LAVA) {
 #endif
         // torches, lanterns, glowstone... glow a little on their own
-        lit += albedo * smoothstep(0.35, 0.9, luminance(albedo) * 2.0) * 3.0;
+        float glow = smoothstep(0.35, 0.9, luminance(albedo) * 2.0) * 3.0;
+    #ifdef TWINKLE_LIGHTS
+        glow *= twinkle;
+    #endif
+        lit += albedo * glow;
     }
 #ifdef LAVA_GLOW
     if (id == ID_LAVA) {

@@ -314,7 +314,7 @@ float snowCover(vec3 worldPos, vec3 geoNormal, vec2 lm, float dist, int id) {
 #if defined NETHER || defined END
     return 0.0;
 #else
-    if (id == ID_WATER || id == ID_LAVA || id == ID_EMISSIVE || id == ID_ICE || id == ID_PLANT || id == ID_PLANT_TOP
+    if (id == ID_WATER || id == ID_LAVA || id == ID_EMISSIVE || id == ID_TWINKLE || id == ID_ICE || id == ID_PLANT || id == ID_PLANT_TOP
         || id == ID_WATER_PLANT || id == ID_NO_SNOW) return 0.0;
     float cold = smoothstep(0.92, 1.0, hearthCold);
     float up = smoothstep(0.55, 0.9, geoNormal.y);

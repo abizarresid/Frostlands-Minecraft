@@ -7,6 +7,7 @@
 #define ID_WATER_PLANT 10006
 #define ID_ICE        10007
 #define ID_LAVA       10008
+#define ID_TWINKLE    10009   // Christmas lights: glow like ID_EMISSIVE, and twinkle at night
 #define ID_NO_SNOW    10010   // never snow-covered: glass, rails, redstone, paths, farmland, real snow
 
 const vec3 TORCH_COLOR = vec3(1.0, 0.56, 0.26);
