@@ -30,7 +30,8 @@ layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outState;
 
 void main() {
-    vec3 color = texture(colortex0, texcoord).rgb;
+    vec4 src = texture(colortex0, texcoord);
+    vec3 color = src.rgb;
 
     // texel (0,0) of colortex3 remembers whether Distant Horizons' far land is on screen (composite.glsl fades the
     // world's edge by it): 16 spots across the lower two thirds of the screen; on within ~0.4 s, off only after ~6 s
@@ -91,7 +92,7 @@ void main() {
     // limit very bright pixels (sun sparkles etc.) so the bloom can't turn them into squares
     float lum = luminance(color);
     if (lum > 12.0) color *= 12.0 / lum;
-    outColor = vec4(color, 1.0);
+    outColor = vec4(color, src.a);   // alpha: where the light pillars start (composite.glsl), passed on to final.glsl
 }
 
 #endif

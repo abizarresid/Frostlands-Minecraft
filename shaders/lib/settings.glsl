@@ -127,3 +127,6 @@ const float shadowDistanceRenderMul = 1.0;
 #define AURORA                        // northern lights: slow green and violet curtains low in the northern sky on clear nights in cold biomes
 #define AURORA_BRIGHTNESS 1.0   // [0.5 0.75 1.0 1.25 1.5 2.0]
 #define AURORA_QUALITY 0        // [0 1 2]  0 = fast (6 layers, a little grainy), 1 = smooth (10), 2 = smoothest (16)
+#define LIGHT_PILLARS                 // on cold, clear nights faint columns of light stand above far lamps and lanterns (ice crystals in the air)
+#define LIGHT_PILLAR_STRENGTH 1.0 // [0.5 0.75 1.0 1.5 2.0]
+#define LIGHT_PILLAR_QUALITY 0  // [0 1]  0 = fast (10 samples, softer and wider), 1 = fine (20 samples, thinner)

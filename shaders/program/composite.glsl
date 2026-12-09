@@ -559,6 +559,18 @@ void main() {
     // depth0 < 0.56 is the player's hand, which is never water
     bool isWater = data.a > 0.1 && depth0 >= 0.56;
 
+#ifdef LIGHT_PILLARS
+    // light pillars (final.glsl): how much brighter this pixel is than anything lit at night, so only lamps,
+    // lanterns, glowstone and fires count (torch-lit snow right beside them stays under ~2.2; their own bright pixels
+    // are 3-10). Not the sky, the moon or the northern lights, not water, and nothing within ~16 blocks (a pillar is
+    // something you see over a far village, not over the lantern next to you). Kept in the alpha channel, which
+    // final.glsl reads from the small mipmap levels. Taken before the haze, from the light's own brightness.
+    float pillarSrc = 0.0;
+    if (pillarAmount() > 0.001 && depth0 >= 0.56 && (depth0 < 1.0 || farLand) && !isWater) {
+        pillarSrc = clamp(luminance(color) - 2.4 * max(TORCH_BRIGHTNESS, 1.0), 0.0, 4.0) * smoothstep(14.0, 32.0, dist);
+    }
+#endif
+
 #ifdef WORLD_OUTLINE
     // soft dark outlines where a block edge stands in front of something further away (silhouettes and
     // corners), within 64 blocks. Four depth taps; distances compared relative to depth so it scales.
@@ -738,7 +750,11 @@ void main() {
     // limit very bright pixels (sun sparkles etc.) so the bloom can't turn them into squares
     float lum = luminance(color);
     if (lum > 12.0) color *= 12.0 / lum;
+#ifdef LIGHT_PILLARS
+    outColor = vec4(color, pillarSrc);
+#else
     outColor = vec4(color, 1.0);
+#endif
 }
 
 #endif

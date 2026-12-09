@@ -298,6 +298,24 @@ vec3 applyBreath(vec3 color, vec2 uv, float amount) {
 }
 
 // --------------------------------------------------------------------------------------------------------------
+// Light pillars
+// --------------------------------------------------------------------------------------------------------------
+// 0..1: on clear, cold nights (flat ice crystals hang in still, freezing air and mirror lamps below them into
+// columns). Gone in daylight, in snow or rain, in mild biomes and under water. The same for the whole screen, so the
+// pillar passes (composite.glsl marks the lights, final.glsl draws the columns) cost nothing when it's 0.
+float pillarAmount() {
+#if defined NETHER || defined END || !defined LIGHT_PILLARS
+    return 0.0;
+#else
+    if (isEyeInWater != 0) return 0.0;
+    float dark = 1.0 - smoothstep(-0.26, -0.06, getSunHeight());
+    float clear = 1.0 - smoothstep(0.02, 0.35, rainStrength);
+    float cold = smoothstep(0.7, 1.0, hearthCold);
+    return dark * clear * cold;
+#endif
+}
+
+// --------------------------------------------------------------------------------------------------------------
 // Snow cover
 // --------------------------------------------------------------------------------------------------------------
 // Snow settled on the tops of leaves, logs, fences, walls and roofs, so builds look snowbound without real snow
