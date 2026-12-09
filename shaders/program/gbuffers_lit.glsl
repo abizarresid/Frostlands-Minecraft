@@ -32,6 +32,9 @@ flat out int blockId;
 #ifdef TERRAIN
 out vec4 tileBounds;   // xy = this block texture's corner in the atlas, zw = its size (same at every corner of a face)
 #endif
+#if defined TERRAIN && defined SNOW_COVER
+out vec3 snowPos;      // where this spot sits when the leaves aren't swaying (snow cover stays put on swaying leaves)
+#endif
 
 void main() {
     texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
@@ -49,6 +52,9 @@ void main() {
 #ifdef TERRAIN
     blockId = int(mc_Entity.x + 0.5);
     vec3 restPos = playerPos;   // before swaying: the plant's real block (used to keep water plants under the waves)
+    #ifdef SNOW_COVER
+    snowPos = restPos;
+    #endif
     #ifdef WAVING_PLANTS
     bool isTop = gl_MultiTexCoord0.t < mc_midTexCoord.t;
     vec3 wave = getWaveOffset(playerPos + cameraPosition, blockId, isTop);
@@ -102,13 +108,16 @@ flat in int blockId;
 in vec4 tileBounds;
 uniform ivec2 atlasSize;
 #endif
+#if defined TERRAIN && defined SNOW_COVER
+in vec3 snowPos;
+#endif
 
 #include "/lib/sky.glsl"
 #ifndef NO_SHADOWS
 #include "/lib/shadows.glsl"
 #endif
 #include "/lib/lighting.glsl"
-#if defined TERRAIN && defined ICE_SHINE
+#if defined TERRAIN && (defined ICE_SHINE || defined SNOW_COVER)
 #include "/lib/winter.glsl"
 #endif
 
@@ -157,6 +166,8 @@ void main() {
 #endif
     vec3 n = gl_FrontFacing ? viewNormal : -viewNormal;
     vec3 wn = mat3(gbufferModelViewInverse) * n;
+    vec3 geoWn = wn;   // the face's own normal, before any texture bumps
+    float snowOver = 0.0;
 
 #ifdef TERRAIN
     // where we are inside this block's texture (0..1), and how many texels it has
@@ -164,10 +175,12 @@ void main() {
     vec2 tilePx = max(tileSize * vec2(atlasSize), vec2(1.0));
     vec2 local = clamp((texcoord - tileBounds.xy) / tileSize, 0.0, 1.0);
     float dist = length(playerPos);
+    float coat = 1.0;
     #ifdef COATED_TEXTURES
     // a faint, texel-locked grain: lighter and darker specks, strongest up close
     float grain = hash12(floor(local * tilePx) + floor(tileBounds.xy * 4096.0));
-    albedo.rgb *= 1.0 + (grain - 0.5) * 0.10 * (1.0 - smoothstep(24.0, 64.0, dist));
+    coat = 1.0 + (grain - 0.5) * 0.10 * (1.0 - smoothstep(24.0, 64.0, dist));
+    albedo.rgb *= coat;
     #endif
     #ifdef GENERATED_NORMALS
     // bumps from the texture's own brightness (darker texels = lower), sampled inside the same tile so
@@ -194,9 +207,24 @@ void main() {
         }
     }
     #endif
+    #if defined SNOW_COVER && !defined NETHER && !defined END
+    // snow settled on the tops of leaves, logs, fences, walls and roofs (lib/winter.glsl): the snow texture's colour
+    // and speckle, smooth like a snow block (the bumps of what's under it are buried), and the same ambient occlusion
+    // as the block (glcolor; tinted leaves and grass can't tell their tint from it, and their tops are open anyway)
+    if (hearthCold > 0.92) {
+        vec3 wpS = snowPos + cameraPosition;   // unswayed, so the snow doesn't slide over swaying leaves
+        snowOver = snowCover(wpS, geoWn, lmcoord, dist, blockId);
+        if (snowOver > 0.0) {
+            float ao = (max(max(glcolor.r, glcolor.g), glcolor.b) - min(min(glcolor.r, glcolor.g), glcolor.b) < 0.02) ? glcolor.g : 1.0;
+            albedo.rgb = mix(albedo.rgb, toLinear(vec3(ao)) * snowCoverColor(wpS, geoWn) * coat, snowOver);
+            wn = normalize(mix(wn, geoWn, snowOver));
+            n = mat3(gbufferModelView) * wn;
+        }
+    }
+    #endif
 #endif
 
-    vec3 lit = computeLighting(albedo.rgb, playerPos, wn, n, lmcoord, blockId, hasNormal);
+    vec3 lit = computeLighting(albedo.rgb, playerPos, wn, n, lmcoord, blockId, hasNormal, snowOver);
 #if defined TERRAIN && defined ICE_SHINE
     if (blockId == ID_ICE) {
         // packed and blue ice (solid): glassy and frosty on top of the vanilla texture

@@ -1,4 +1,5 @@
-// Winter: how cold it is where you stand, drifting snowflakes, frost on the screen edges, and glassy ice.
+// Winter: how cold it is where you stand, drifting snowflakes, frost on the screen edges, snow settled on the tops
+// of blocks, and glassy ice.
 // Needs: sky.glsl (and common.glsl, uniforms.glsl before it).
 
 // hearthCold (uniforms.glsl): 1 in snowy biomes, 0 in mild ones, below 0 in hot ones. Worked out from the biome in
@@ -294,6 +295,48 @@ vec3 applyBreath(vec3 color, vec2 uv, float amount) {
     float light = clamp(eyeSky * (0.25 + 0.75 * getDayFactor(getSunHeight())) + eyeBrightnessSmooth.x / 240.0 * 0.6, 0.12, 1.0);
     vec3 haze = mix(color, vec3(luminance(color)), 0.4) + vec3(0.86, 0.90, 0.95) * 0.16 * light;
     return mix(color, haze, m * 0.30);
+}
+
+// --------------------------------------------------------------------------------------------------------------
+// Snow cover
+// --------------------------------------------------------------------------------------------------------------
+// Snow settled on the tops of leaves, logs, fences, walls and roofs, so builds look snowbound without real snow
+// layers. Only where it snows: hearthCold is 1 there and at most ~0.93 anywhere it rains instead, so the cover fades
+// in over the last few hundredths. The biome is only known where you stand (shaders get no biome per block), so the
+// cover also thins out with distance: past ~40 blocks it fades, and it is gone by the edge of the loaded world. That
+// keeps a snowy/mild border from covering a whole valley, and leaves no white rim against Distant Horizons' far land.
+// Only under the open sky (sky light 15, half at 14: not inside houses, under roofs or deep in a tree), only on faces
+// that look up (soft edge), and it melts by bright block light (12 and up), like vanilla snow beside a torch.
+// Patchy in clear weather (about half the tops), nearly all of them once it has been snowing a while (hearthSnowfall).
+// worldPos: absolute world position. geoNormal: the face's own world-space normal (before any texture bumps).
+// lm: (block, sky) light. dist: distance from the camera. id: block id. Returns 0..1, how much of this spot is snow.
+float snowCover(vec3 worldPos, vec3 geoNormal, vec2 lm, float dist, int id) {
+#if defined NETHER || defined END
+    return 0.0;
+#else
+    if (id == ID_WATER || id == ID_LAVA || id == ID_EMISSIVE || id == ID_ICE || id == ID_PLANT || id == ID_PLANT_TOP
+        || id == ID_WATER_PLANT || id == ID_NO_SNOW) return 0.0;
+    float cold = smoothstep(0.92, 1.0, hearthCold);
+    float up = smoothstep(0.55, 0.9, geoNormal.y);
+    float sky = smoothstep(0.86, 0.97, lm.y);
+    float melt = 1.0 - smoothstep(0.75, 0.86, lm.x);
+    float distFade = 1.0 - smoothstep(40.0, max(far * 0.85, 96.0), dist);
+    float amount = cold * up * sky * melt * distFade * SNOW_COVER_AMOUNT;
+    if (amount <= 0.001) return 0.0;
+    // the pattern sits on the block texture's own pixel grid (16 per block), so edges look like Minecraft, not paint;
+    // each layer (roof, then the eaves below) gets its own pattern
+    vec2 q = floor(worldPos.xz * 16.0) / 16.0 + floor(worldPos.y - 0.1) * vec2(3.71, 5.13);
+    float n = valueNoise(q * 0.55) * 0.65 + valueNoise(q * 2.1 + 17.3) * 0.35;
+    float settled = mix(0.50, 0.70, clamp(hearthSnowfall, 0.0, 1.0)) * amount;
+    return smoothstep(n - 0.06, n + 0.06, settled);
+#endif
+}
+
+// The colour of the settled snow: the vanilla snow texture's own (linear average 0.95, 0.99, 0.99, its texels
+// within 4% of each other), with the same faint per-texel speckle, so it lights exactly like a real snow block.
+vec3 snowCoverColor(vec3 worldPos, vec3 geoNormal) {
+    float speck = hash13(floor(worldPos * 16.0 - geoNormal * 0.05) + 0.5);
+    return vec3(0.95, 0.993, 0.993) * (0.96 + 0.04 * speck);
 }
 
 // --------------------------------------------------------------------------------------------------------------

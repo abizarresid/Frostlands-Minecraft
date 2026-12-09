@@ -19,8 +19,10 @@ float fireFlicker(vec3 worldPos, float dist) {
 }
 #endif
 
-// albedo: linear colour. lm: (block light, sky light) in 0..1
-vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNormal, vec2 lm, int id, bool hasNormal) {
+// albedo: linear colour. lm: (block light, sky light) in 0..1. snowOver: 0..1, how much of this spot is under settled
+// snow (Snow Cover): snow on leaves is lit like a snow block, not like light passing through a leaf.
+vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNormal, vec2 lm, int id, bool hasNormal,
+                     float snowOver) {
     vec3 lightDir = normalize(shadowLightPosition);
     float skyLight = lm.y;
 
@@ -29,8 +31,8 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     float NdotL = hasNormal ? dot(viewNormal, lightDir) : 0.6;
     float diffuse;
     if (foliage) {
-        // leaves and grass let some light through
-        diffuse = 0.45 + 0.4 * max(NdotL, 0.0);
+        // leaves and grass let some light through (snow lying on them doesn't)
+        diffuse = mix(0.45 + 0.4 * max(NdotL, 0.0), max(NdotL, 0.0), snowOver);
     } else {
         diffuse = max(NdotL, 0.0);
     }
@@ -94,4 +96,8 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     }
 #endif
     return lit;
+}
+
+vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNormal, vec2 lm, int id, bool hasNormal) {
+    return computeLighting(albedo, playerPos, worldNormal, viewNormal, lm, id, hasNormal, 0.0);
 }
