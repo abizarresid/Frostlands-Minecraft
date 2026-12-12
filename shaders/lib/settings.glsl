@@ -120,8 +120,6 @@ const float shadowDistanceRenderMul = 1.0;
 #define FROST_STRENGTH 1.0      // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 #define FROSTY_BREATH                 // a soft puff of breath at the bottom of the screen every few seconds in cold biomes (quicker and bigger when sprinting)
 #define BREATH_STRENGTH 1.0     // [0.5 0.75 1.0 1.25 1.5 2.0]
-#define SNOW_COVER                    // in snowy biomes snow settles on the tops of leaves, logs, fences, walls and roofs under the open sky; thicker after a snowfall
-#define SNOW_COVER_AMOUNT 1.0   // [0.5 0.75 1.0 1.25 1.5]
 
 // Winter sky
 #define AURORA                        // northern lights: slow green and violet curtains low in the northern sky on clear nights in cold biomes

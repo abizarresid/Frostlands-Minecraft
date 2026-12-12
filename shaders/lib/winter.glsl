@@ -329,7 +329,7 @@ float pillarAmount() {
 // worldPos: absolute world position. geoNormal: the face's own world-space normal (before any texture bumps).
 // lm: (block, sky) light. dist: distance from the camera. id: block id. Returns 0..1, how much of this spot is snow.
 float snowCover(vec3 worldPos, vec3 geoNormal, vec2 lm, float dist, int id) {
-#if defined NETHER || defined END
+#if defined NETHER || defined END || !defined SNOW_COVER
     return 0.0;
 #else
     if (id == ID_WATER || id == ID_LAVA || id == ID_EMISSIVE || id == ID_TWINKLE || id == ID_ICE || id == ID_PLANT || id == ID_PLANT_TOP
