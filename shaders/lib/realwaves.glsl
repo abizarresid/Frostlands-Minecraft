@@ -625,13 +625,17 @@ RwSurface rw_eval(vec2 p, RwLocal l, float lag, bool detail) {
 	}
 
 	// Swash: on a beach each wave runs up onto the sand and slides back (mirrors WaveModel.eval)
-	float swash = smoothstep(2.2, 0.4, l.shore) * (1.0 - l.bank * smoothstep(1.5, 5.0, l.depth)) * smoothstep(0.05, 0.3, l.incoming);
+	// Frostlands storm surf (mod v14.4, docs/sea-physics.md): rw_swellA_p.w = surf run-up x storm level (0 in calm / unpatched:
+	// exactly the wave mod's swash). A storm wave runs further and a little higher up the shore, then drains back. Visual only:
+	// the Java side keeps the wave mod's swash, so this thin sheet is never swimmable and nothing floats on it.
+	float surf_k = clamp(rw_swellA_p.w, 0.0, 2.0);
+	float swash = smoothstep(2.2 + 0.9 * surf_k, 0.4, l.shore) * (1.0 - l.bank * smoothstep(1.5, 5.0, l.depth)) * smoothstep(0.05, 0.3, l.incoming);
 	if (swash > 0.0) {
-		float run = min(0.35 + 0.9 * l.incoming, 1.6) * mix(0.6, 1.0, smoothstep(0.15, 0.7, l.surf));
+		float run = min(0.35 + 0.9 * l.incoming, 1.6 + 0.95 * surf_k) * (1.0 + 0.2 * surf_k) * mix(0.6, 1.0, smoothstep(0.15, 0.7, l.surf));
 		float th = rw_tau / rw_roll_len[0] * l.shore + rw_roll.x + l.roll_warp - 0.5;
 		float up = pow(max(0.5 + 0.5 * cos(th), 0.0), 2.5) * run * swash;   // Hearth: max() keeps pow() off negatives (NaN)
 		// The sheet of water slides over the sand, just covering it
-		s.offset += vec3(l.shore_dir.x * up, min(0.25 * up, 0.24), l.shore_dir.y * up);
+		s.offset += vec3(l.shore_dir.x * up, min(0.25 * up, 0.24 + 0.18 * surf_k), l.shore_dir.y * up);
 	}
 
 	// Frostlands storm ocean (mod v14.3, SeaShaper.crest): peaked storm crests, flat troughs. rw_windB.w = crest sharpness x storm level
@@ -1028,8 +1032,9 @@ float rw_foam(vec2 p, RwLocal l, RwSurface s) {
 		breaking = max(breaking, strength * smoothstep(0.1, 0.4, l.roll_amp) * (0.25 + 0.45 * smoothstep(0.4, 0.75, churn)));
 	}
 
-	// Swash: each wave runs up the beach in a sheet of foam and slides back
-	float run = 1.6 + 2.0 * min(l.incoming, 1.5);
+	// Swash: each wave runs up the beach in a sheet of foam and slides back (further in storm surf, rw_swellA_p.w)
+	float surf_k = clamp(rw_swellA_p.w, 0.0, 2.0);
+	float run = 1.6 + 2.0 * min(l.incoming, 1.5) + 1.2 * surf_k;
 	float wash = smoothstep(run, 0.3, l.shore + 0.6 * cos(s.roller_phase)) * (0.15 + 0.85 * smoothstep(0.3, 1.2, l.incoming))
 		* smoothstep(0.05, 0.2, l.incoming)
 		* mix(0.55, 1.0, smoothstep(0.15, 0.7, l.surf));
@@ -1039,7 +1044,7 @@ float rw_foam(vec2 p, RwLocal l, RwSurface s) {
 	float slam = 0.0;
 	// (steep beaches with deep water at the shore get some white water too)
 	float wall = smoothstep(1.5, 5.0, l.depth) * mix(0.5, 1.0, l.bank);
-	float reach = 1.5 + 3.5 * min(l.incoming, 2.0);
+	float reach = 1.5 + 3.5 * min(l.incoming, 2.0) + 1.5 * surf_k;
 	if (wall > 0.0 && l.shore < reach && l.incoming > 0.05) {
 		float half_h = 0.5 * max(l.hw_eff + l.hs_eff + l.hc_eff, 0.05);
 		float impact = smoothstep(-0.3, 0.6, s.offset.y / half_h);
