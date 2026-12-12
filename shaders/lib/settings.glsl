@@ -7,6 +7,10 @@
 #define SUN_BRIGHTNESS 1.0      // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
 #define AMBIENT_BRIGHTNESS 1.0  // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
 #define TORCH_BRIGHTNESS 1.0    // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
+#define FIRELIGHT_FLICKER             // light from torches, lanterns and fires flickers gently and warms colours a little nearby
+#define FIRELIGHT_STRENGTH 1.0  // [0.5 0.75 1.0 1.5 2.0]
+#define TWINKLE_LIGHTS                // lanterns, sea lanterns, glowstone, lamps, candles, end rods and copper bulbs twinkle softly at night, each at its own pace
+#define TWINKLE_STRENGTH 1.0    // [0.5 0.75 1.0 1.5 2.0]
 #define SHADOW_SOFTNESS 1.0     // [0.5 0.75 1.0 1.5 2.0 3.0]
 #define SHADOWS                       // sun shadows: the biggest single cost (the world is drawn a second time)
 #define SHADOW_SAMPLES 1        // [1 4 8]
@@ -50,6 +54,7 @@ const float shadowDistanceRenderMul = 1.0;
 #define FOG_DENSITY 1.0         // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 //#define GODRAYS                     // sun rays (7 samples on every pixel)
 #define GODRAY_STRENGTH 0.75    // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define GODRAY_SAMPLES 7        // [7 10 16]  sun ray samples per pixel: more = smoother shafts, costs more on every pixel
 #define CLOUD_STYLE 1           // [0 1 2]  0 = off, 1 = flat (fast), 2 = 3D (slow)
 #define CLOUD_COVERAGE 0.55     // [0.2 0.3 0.4 0.45 0.5 0.55 0.6 0.7 0.8]
 #define CLOUD_QUALITY 0         // [0 1 2]  3D clouds only: 0 = fast, 1 = balanced, 2 = pretty
@@ -108,5 +113,15 @@ const float shadowDistanceRenderMul = 1.0;
 #define HEAT_SHIMMER                  // the air wobbles above nearby lava
 #define SNOW_PARTICLES                // drifting snowflakes in the air; most in snowy biomes, at night and when it snows
 #define SNOW_AMOUNT 1.0         // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
+#define SNOW_RANGE 16           // [12 16 24 32]  how far out you see snowflakes, in blocks (further costs more)
+#define BLIZZARDS                     // when it snows in a snowy biome the wind drives the snow sideways, the air closes in and the sky goes white-grey; a snowy thunderstorm is a whiteout
+#define BLIZZARD_STRENGTH 1.0   // [0.5 0.75 1.0 1.25 1.5]
 #define FROST_EDGES                   // frost creeps in at the screen edges in cold, dark places (strongest at night and in snowy biomes)
 #define FROST_STRENGTH 1.0      // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define FROSTY_BREATH                 // a soft puff of breath at the bottom of the screen every few seconds in cold biomes (quicker and bigger when sprinting)
+#define BREATH_STRENGTH 1.0     // [0.5 0.75 1.0 1.25 1.5 2.0]
+
+// Winter sky
+#define AURORA                        // northern lights: slow green and violet curtains low in the northern sky on clear nights in cold biomes
+#define AURORA_BRIGHTNESS 1.0   // [0.5 0.75 1.0 1.25 1.5 2.0]
+#define AURORA_QUALITY 0        // [0 1 2]  0 = fast (6 layers, a little grainy), 1 = smooth (10), 2 = smoothest (16)

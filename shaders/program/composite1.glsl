@@ -18,22 +18,46 @@ uniform sampler2D depthtex0;
 
 in vec2 texcoord;
 
+uniform sampler2D colortex3;
+uniform float frameTime;
 #ifdef DISTANT_HORIZONS
 uniform sampler2D dhDepthTex0;
 #endif
 #include "/lib/sky.glsl"
 
-/* RENDERTARGETS: 0 */
+/* RENDERTARGETS: 0,3 */
 layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outState;
 
 void main() {
-    vec3 color = texture(colortex0, texcoord).rgb;
+    vec4 src = texture(colortex0, texcoord);
+    vec3 color = src.rgb;
+
+    // texel (0,0) of colortex3 remembers whether Distant Horizons' far land is on screen (composite.glsl fades the
+    // world's edge by it): 16 spots across the lower two thirds of the screen; on within ~0.4 s, off only after ~6 s
+    float state = texelFetch(colortex3, ivec2(0), 0).r;
+    if (gl_FragCoord.x < 1.0 && gl_FragCoord.y < 1.0) {
+        float target = 0.0;
+    #ifdef DISTANT_HORIZONS
+        int hits = 0;
+        for (int i = 0; i < 16; i++) {
+            vec2 sp = vec2((float(i) + 0.5) / 16.0, 0.12 + 0.55 * fract(float(i) * 0.618));
+            if (texture(dhDepthTex0, sp).r < 1.0) hits++;
+        }
+        target = hits >= 2 ? 1.0 : 0.0;
+    #endif
+        float dt = clamp(frameTime, 0.0, 0.25);
+        float rate = target > state ? 1.0 - exp(-dt / 0.15) : 1.0 - exp(-dt / 2.0);
+        state = clamp(mix(state, target, rate), 0.0, 1.0);
+    }
+    outState = vec4(state, 0.0, 0.0, 1.0);
 
 #ifdef GODRAYS
 #if !defined NETHER && !defined END
     if (isEyeInWater == 0 && shadowLightPosition.z < 0.0) {
         vec2 lightUV = viewToScreen(shadowLightPosition).xy;
-        const int SAMPLES = 7;   // dithered, so 7 looks like 10 and costs less on every pixel
+        const int SAMPLES = GODRAY_SAMPLES;   // dithered, so 7 looks like 10 and costs less on every pixel
+        float decay = pow(0.875, 7.0 / float(SAMPLES));   // the same fade along the ray at any sample count
         vec2 delta = (lightUV - texcoord) / float(SAMPLES) * 0.85;
         vec2 coord = texcoord + delta * ign(gl_FragCoord.xy);
 
@@ -47,7 +71,7 @@ void main() {
                 rays += step(1.0, texture(depthtex0, coord).r) * weight;
             #endif
             }
-            weight *= 0.875;
+            weight *= decay;
             coord += delta;
         }
         rays /= float(SAMPLES);
@@ -68,7 +92,7 @@ void main() {
     // limit very bright pixels (sun sparkles etc.) so the bloom can't turn them into squares
     float lum = luminance(color);
     if (lum > 12.0) color *= 12.0 / lum;
-    outColor = vec4(color, 1.0);
+    outColor = vec4(color, src.a);   // alpha: where the light pillars start (composite.glsl), passed on to final.glsl
 }
 
 #endif

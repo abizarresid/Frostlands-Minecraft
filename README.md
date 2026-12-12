@@ -17,6 +17,8 @@ It draws the big ocean waves from the **Boats N Waves** mod, so the boats ride t
    - **Iris**: https://modrinth.com/mod/iris
    - **Boats N Waves**, for the real ocean waves: https://www.curseforge.com/minecraft/mc-mods/boats-n-waves (Fabric 26.3 file `ships-n-waves-0.1.0.jar`).
    - **Frostlands world + Christmas mod**: `hearth-christmas-1.0.0.jar` from the latest [Release](../../releases/latest).
+   - **Terralith**, the biomes the Frostlands world uses (needed to make a Frostlands world): https://modrinth.com/mod/terralith
+   - **Lithostitched**, which Terralith needs: https://modrinth.com/mod/lithostitched
    - **Distant Horizons**, optional, for far views: https://modrinth.com/mod/distanthorizons
 3. **Shader:** put **`Hearth.zip`** from the latest [Release](../../releases/latest) in your `shaderpacks` folder. Don't unzip it.
 4. **In game:** Video Settings → Shader Packs → **Hearth**, then pick a profile at the top of Shader Options.
@@ -43,6 +45,7 @@ At the top of **Shader Options** there's a profile button:
 | **Laptop** (default) | fanless MacBooks: light shadows, no sun rays |
 | **Balanced** | mid-range PCs |
 | **High** | gaming PCs |
+| **Gaming PC** | RTX-class graphics cards: far shadows, smoother sun rays, best clouds and waves |
 
 ## Looks and moods
 
@@ -51,14 +54,23 @@ At the top of **Shader Options** there's a profile button:
 - **Surface detail:** Texture Depth, Coated Textures and Block Outlines, for the crisp look.
 - **Water:** Auto water colour. The sea and lowland lakes are dark forest-lake water; mountain lakes are glacial turquoise.
 - **Underwater** (in Water): clear blue-green water you can see ~20 blocks through, soft light shafts from the surface, rippling light on the sea floor, the surface seen from below with refraction, and a gentle wobble. **Underwater Fog** sets how far you can see.
-- **Ice, Lava & Snow:**
+- **Winter:**
+  - Northern lights: slow green and violet curtains low in the northern sky on clear nights in snowy biomes.
+  - Light pillars: on clear, cold nights faint columns of light rise above far lamps and lanterns, so villages glow from a distance.
+  - Snow cover: in snowy biomes snow settles on the tops of leaves, logs, fences, walls and roofs under the open sky. Patchy in clear weather, thicker after it has snowed a while.
+  - Snowflakes drift in the air, fixed in the world so you walk through them: a few anywhere that isn't hot, many in snowy biomes, at night and when it snows.
+  - Blizzards: when it snows in a snowy biome the wind drives the snow sideways, the air closes in and the sky goes white-grey.
+  - Frosty breath: a soft puff at the bottom of the screen every few seconds in the cold, quicker when you sprint.
+  - Frost creeps in at the screen edges in cold, dark places, strongest at night and in snowy biomes. It goes away in daylight and by a fire or torch.
   - Ice, packed ice and blue ice look glassy and frosty, with sparkles.
   - Lava glows hot, slowly churns, and the air shimmers above it.
-  - Snowflakes drift in the air: a few anywhere that isn't hot, many in snowy biomes, at night and when it snows.
-  - Frost creeps in at the screen edges in cold, dark places, strongest at night and in snowy biomes. It goes away in daylight and by a fire or torch.
+- **Firelight Flicker** (in Lighting): torch, lantern and campfire light flickers gently and warms the colours nearby.
+- **Twinkling Lights** (in Lighting): at night lanterns, sea lanterns, glowstone, lamps, candles, end rods and copper bulbs twinkle softly, each at its own pace, like Christmas lights.
   - Each one has its own switch, and Snow Amount and Frost Strength sliders.
 
 ## Credits
 
 - `shaders/lib/realwaves.glsl` comes from the Realistic Waves mod (MIT licence; see `shaders/lib/LICENSE_realwaves.txt`).
+- The Frostlands world uses biomes from **Terralith** by **Stardust Labs** (https://modrinth.com/mod/terralith). Terralith isn't
+  included here: download it from its own page. It needs **Lithostitched** by Apollo (https://modrinth.com/mod/lithostitched).
 - Everything else was written for Hearth.

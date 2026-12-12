@@ -13,15 +13,18 @@ void main() {
 
 #ifdef FRAGMENT
 
-#ifdef BLOOM
-const bool colortex0MipmapEnabled = true;   // the blurred copy for bloom (skipped when bloom is off)
+#if defined BLOOM || (defined LIGHT_PILLARS && !defined NETHER && !defined END)
+const bool colortex0MipmapEnabled = true;   // the blurred copy for bloom and light pillars (skipped when both are off)
 #endif
 uniform sampler2D colortex0;
+#if defined LIGHT_PILLARS && !defined NETHER && !defined END
+uniform sampler2D depthtex0;
+#endif
 
 in vec2 texcoord;
 
 #include "/lib/sky.glsl"
-#ifdef FROST_EDGES
+#if defined FROST_EDGES || defined FROSTY_BREATH || (defined LIGHT_PILLARS && !defined NETHER && !defined END)
 #include "/lib/winter.glsl"
 #endif
 
@@ -49,6 +52,57 @@ vec3 sampleBloomLevel(float lod) {
     s += textureLod(colortex0, texcoord + vec2( px.x,  px.y) * 0.75, lod).rgb;
     return s * 0.25;
 }
+
+#if defined LIGHT_PILLARS && !defined NETHER && !defined END
+#if LIGHT_PILLAR_QUALITY == 0
+const int PILLAR_TAPS = 10;        // one tap per texel of mip level 4 (16 px at 1080p): softer, wider columns
+const float PILLAR_LOD = 4.0;
+#else
+const int PILLAR_TAPS = 20;        // mip level 3 (8 px): twice the taps, columns half as wide
+const float PILLAR_LOD = 3.0;
+#endif
+// Light pillars: on cold, clear nights faint columns of light stand above far lamps and lanterns, the way flat ice
+// crystals in freezing air mirror them. composite.glsl leaves in the alpha channel how much brighter than anything
+// lit at night each pixel is (lights only, nothing within ~16 blocks, never the sky). Here every pixel looks a short
+// way down the screen through a small mipmap level of that (the one bloom already makes) and gathers the lights below
+// it, fading with height: about 15% of the screen tall, the same at any distance (it's an effect of the air between
+// you and the light, so it spans the same angle). "Down" follows the world, so the columns stay upright when you look
+// up or down. Pillars cost 10 or 20 taps of a tiny texture per pixel, and only on clear, cold nights.
+vec3 lightPillars(vec2 uv, float amount) {
+    // which way world-down points on screen at this pixel (vertical lines meet at a point when you look up or down):
+    // the screen-space direction of a line along world-down, worked out from its vanishing point
+    vec4 c = gbufferProjection * vec4(mat3(gbufferModelView) * vec3(0.0, -1.0, 0.0), 0.0);
+    vec2 dirPx = (c.xy - (uv * 2.0 - 1.0) * c.w) * vec2(viewWidth, viewHeight);
+    float len = length(dirPx);
+    if (len < 1e-3) return vec3(0.0);
+    float lod = PILLAR_LOD + log2(max(viewHeight / 1080.0, 0.25));   // the same look at any resolution
+    vec2 stepUV = dirPx / len * exp2(lod) / vec2(viewWidth, viewHeight);
+
+    float acc = 0.0;
+    vec3 hue = vec3(0.0);
+    for (int i = 1; i <= PILLAR_TAPS; i++) {
+        vec2 p = uv + stepUV * float(i);
+        if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) break;
+        vec4 s = textureLod(colortex0, p, lod);
+        if (s.a <= 1e-4) continue;
+        float h = (float(i) - 0.5) / float(PILLAR_TAPS);
+        float w = s.a * (1.0 - h) * (1.0 - h);                 // brightest just above the light, fading upward
+        acc += w;
+        hue += s.rgb / max(luminance(s.rgb), 1e-3) * w;        // the lights' own colour
+    }
+    if (acc <= 1e-4) return vec3(0.0);
+    hue = clamp(mix(vec3(1.0), hue / acc, 0.7), 0.0, 3.0);
+    // a finer level spreads the same light over less area: keep the same total light whatever the quality
+    acc *= exp2(PILLAR_LOD - 4.0);
+    // not painted over anything close by (a wall or tree in front of you, or your hand): it's out in the far air
+    float d0 = texture(depthtex0, uv).r;
+    float sceneDist = d0 >= 1.0 ? 1e4 : (d0 < 0.56 ? 0.0 : length(screenToView(uv, d0)));
+    // faint: a far lantern (acc ~0.02) adds ~0.02 at its base, a glowstone wall at ~40 blocks (~1) ~0.12, against
+    // a night sky of ~0.02-0.05. The square root keeps near lights from overpowering and far ones from vanishing;
+    // the cap keeps a big bright patch (a lava lake) to a soft glow instead of a wall of light.
+    return hue * sqrt(min(acc, 1.5)) * 0.12 * amount * smoothstep(12.0, 40.0, sceneDist) * LIGHT_PILLAR_STRENGTH;
+}
+#endif
 
 // Look styles (designed with Gemini 4 Neon from the user's PNW reference photos; Classic is the original grade)
 vec3 applyLook(vec3 color, vec2 uv) {
@@ -808,6 +862,12 @@ void main() {
 #endif
 #endif
 
+#if defined LIGHT_PILLARS && !defined NETHER && !defined END
+    // light pillars over far lamps and lanterns on clear, cold nights
+    float pillarAmt = pillarAmount();
+    if (pillarAmt > 0.001) color += lightPillars(texcoord, pillarAmt);
+#endif
+
     // brighten things up a bit in caves and at night so it's not pitch black
     float eyeSky = eyeBrightnessSmooth.y / 240.0;
     float exposure = mix(1.75, 1.0, smoothstep(0.0, 0.45, eyeSky));   // caves and night, not forest shade
@@ -826,6 +886,11 @@ void main() {
     color = mix(perChannel, min(huePreserving, 1.0), 0.45);
 
     color = applyLook(color, texcoord);   // grading per Look Style (Classic = the original grade)
+#ifdef FROSTY_BREATH
+    // your breath in the cold, behind the frost on the "glass"
+    float breathAmt = breathAmount();
+    if (breathAmt > 0.01) color = applyBreath(color, texcoord, breathAmt);
+#endif
 #ifdef FROST_EDGES
     color = applyFrost(color, texcoord, frost);
 #endif

@@ -8,6 +8,8 @@ const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 const int colortex2Format = RGBA8;
 const bool colortex2Clear = true;
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+const int colortex3Format = R16F;        // texel (0,0): is Distant Horizons' far land on? (smoothed over time, composite1)
+const bool colortex3Clear = false;
 */
 #include "/lib/settings.glsl"
 // Per-style fog/mist/cloud scales (Classic = all identity)
@@ -75,7 +77,9 @@ void main() {
 #ifdef FRAGMENT
 
 uniform sampler2D colortex0;
+uniform vec4 rw_params0;      // Realistic Waves sea state (z: storm 0-1); 0 without the mod
 uniform sampler2D colortex1;
+uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite1)
 uniform sampler2D colortex2;   // r: whitecaps and surf, g: surface seen from below (gbuffers_water), b: lava heat (gbuffers_terrain)
 uniform sampler2D depthtex0;
 uniform sampler2D depthtex1;
@@ -172,6 +176,11 @@ void waterLook(float surfaceY, out vec3 absorb, out vec3 tint, out float scatter
 #else
     absorb = aClear; tint = tClear; scatterK = kClear;
 #endif
+    // Frostlands storm ocean: in a thunderstorm the open sea goes blue-black and thick (spray and churned water), the
+    // crest lips stay a touch green from the lake tint. Sea-level water only; rw_params0.z is the wave mod's own storm.
+    float storm = clamp(rw_params0.z, 0.0, 1.0) * (1.0 - smoothstep(66.0, 76.0, surfaceY));
+    tint = mix(tint, vec3(0.006, 0.014, 0.026), storm * 0.8);
+    scatterK *= 1.0 + 0.6 * storm;
     absorb /= WATER_CLARITY;
     scatterK /= WATER_CLARITY;
 }
@@ -556,6 +565,18 @@ void main() {
     // depth0 < 0.56 is the player's hand, which is never water
     bool isWater = data.a > 0.1 && depth0 >= 0.56;
 
+#ifdef LIGHT_PILLARS
+    // light pillars (final.glsl): how much brighter this pixel is than anything lit at night, so only lamps,
+    // lanterns, glowstone and fires count (torch-lit snow right beside them stays under ~2.2; their own bright pixels
+    // are 3-10). Not the sky, the moon or the northern lights, not water, and nothing within ~16 blocks (a pillar is
+    // something you see over a far village, not over the lantern next to you). Kept in the alpha channel, which
+    // final.glsl reads from the small mipmap levels. Taken before the haze, from the light's own brightness.
+    float pillarSrc = 0.0;
+    if (pillarAmount() > 0.001 && depth0 >= 0.56 && (depth0 < 1.0 || farLand) && !isWater) {
+        pillarSrc = clamp(luminance(color) - 2.4 * max(TORCH_BRIGHTNESS, 1.0), 0.0, 4.0) * smoothstep(14.0, 32.0, dist);
+    }
+#endif
+
 #ifdef WORLD_OUTLINE
     // soft dark outlines where a block edge stands in front of something further away (silhouettes and
     // corners), within 64 blocks. Four depth taps; distances compared relative to depth so it scales.
@@ -641,7 +662,9 @@ void main() {
 
         mistCol = mix(mistCol, hazeCol, 0.55);   // mist takes the sky's colour instead of plain grey
         mistCol = mix(vec3(0.004, 0.005, 0.007), mistCol, eyeSky);
-        color = mix(color, mistCol, mist * eyeSky);
+        // only out under the open sky: a glass dome under the lake, a house or a cave (little sky light) stays clear,
+        // or the low valley mist fills it like water. 2026-11-27.
+        color = mix(color, mistCol, mist * eyeSky * smoothstep(0.55, 0.95, eyeSky));
         // mountain cloud: the peaks (Mount Ashen, the mainland ranges) sit in a layer of low cloud.
         // Thicker the higher the ground, and you're inside it when you climb up there.
         float hiP = smoothstep(LOOK_CLOUD_Y_LOW, LOOK_CLOUD_Y_HIGH, worldPos.y), hiC = smoothstep(LOOK_CLOUD_Y_LOW, LOOK_CLOUD_Y_HIGH, cameraPosition.y);
@@ -660,18 +683,17 @@ void main() {
         // area there often isn't any yet), the world really ends at the normal render distance: fade out there.
         // just after a teleport Distant Horizons' far land is still placed for the old position: don't trust it
         float settle = smoothstep(0.03, 0.25, hearthSettle);
-        // Is Distant Horizons' far land built here? Decided once for the whole frame from 8 spots on screen, not per
-        // pixel: per pixel, an island seen against the sky came out in stripes (fogged where only sky was behind a
-        // column, clear where taller far land happened to be behind it). 2026-11-27.
-        int dhHits = 0;
-        for (int i = 0; i < 8; i++) {
-            vec2 sp = vec2((float(i) + 0.5) / 8.0, 0.30 + 0.40 * fract(float(i) * 0.618));
-            if (texture(dhDepthTex0, sp).r < 1.0) dhHits++;
-        }
-        bool dhGoesOn = (farLand || dhHits >= 2) && settle < 0.5;
-        float edge = dhGoesOn ? max(float(dhRenderDistance), far) : far;
-        float border = dhGoesOn ? smoothstep(edge * (EDGE_FOG_START - 0.2), edge * 0.95, flatDist)
-                                : smoothstep(edge * EDGE_FOG_START, edge * 0.97, flatDist);
+        // Is Distant Horizons' far land built here? Decided for the whole frame (per pixel, an island seen against the
+        // sky came out in stripes, 2026-11-27) - and remembered from frame to frame in colortex3, which composite1
+        // keeps up: it comes on within half a second and goes off only after several, so looking up or down or moving
+        // no longer flips the whole distance between clear and grey fog every frame (Si, 2026-11-29: "flickers like fog").
+        float dhOn = texelFetch(colortex3, ivec2(0), 0).r;
+        if (farLand) dhOn = 1.0;
+        dhOn *= 1.0 - smoothstep(0.25, 0.5, settle);
+        float edgeD = max(float(dhRenderDistance), far);
+        float borderD = smoothstep(edgeD * (EDGE_FOG_START - 0.2), edgeD * 0.95, flatDist);
+        float borderV = smoothstep(far * EDGE_FOG_START, far * 0.97, flatDist);
+        float border = mix(borderV, borderD, dhOn);
     #else
         float edge = far;
         float border = smoothstep(edge * EDGE_FOG_START, edge * 0.97, flatDist);
@@ -712,11 +734,21 @@ void main() {
         color = mix(color, horizonHaze(viewDir, max(eyeSkyS, 0.35)), smoothstep(0.12, -0.02, dirY) * HORIZON_HAZE);
     }
 #endif
+#if defined BLIZZARDS && !defined NETHER && !defined END
+    // a blizzard: the air fills with snow a few blocks out and the sky turns white-grey
+    float blizzard = blizzardAmount();
+    if (isEyeInWater == 0 && blizzard > 0.001) {
+        float fogDist = depth0 < 0.56 ? 0.0 : (depth0 >= 1.0 && !farLand ? 1e5 : dist);
+        color = blizzardFog(color, fogDist, blizzard);
+    }
+#else
+    float blizzard = 0.0;
+#endif
 #if defined SNOW_PARTICLES && !defined NETHER && !defined END
     // drifting snowflakes, in front of and behind what's nearby (the sky counts as infinitely far)
     if (isEyeInWater == 0) {
         float sceneDist = depth0 < 0.56 ? 0.0 : (depth0 >= 1.0 && !farLand ? 1e6 : dist);
-        color = drawSnow(color, normalize(mat3(gbufferModelViewInverse) * viewDir), sceneDist, snowAmount());
+        color = drawSnow(color, normalize(mat3(gbufferModelViewInverse) * viewDir), sceneDist, snowAmount(), blizzard);
     }
 #endif
     if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
@@ -724,7 +756,11 @@ void main() {
     // limit very bright pixels (sun sparkles etc.) so the bloom can't turn them into squares
     float lum = luminance(color);
     if (lum > 12.0) color *= 12.0 / lum;
+#ifdef LIGHT_PILLARS
+    outColor = vec4(color, pillarSrc);
+#else
     outColor = vec4(color, 1.0);
+#endif
 }
 
 #endif
