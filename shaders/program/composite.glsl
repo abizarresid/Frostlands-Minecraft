@@ -77,6 +77,7 @@ void main() {
 #ifdef FRAGMENT
 
 uniform sampler2D colortex0;
+uniform vec4 rw_params0;      // Realistic Waves sea state (z: storm 0-1); 0 without the mod
 uniform sampler2D colortex1;
 uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite1)
 uniform sampler2D colortex2;   // r: whitecaps and surf, g: surface seen from below (gbuffers_water), b: lava heat (gbuffers_terrain)
@@ -175,6 +176,11 @@ void waterLook(float surfaceY, out vec3 absorb, out vec3 tint, out float scatter
 #else
     absorb = aClear; tint = tClear; scatterK = kClear;
 #endif
+    // Frostlands storm ocean: in a thunderstorm the open sea goes blue-black and thick (spray and churned water), the
+    // crest lips stay a touch green from the lake tint. Sea-level water only; rw_params0.z is the wave mod's own storm.
+    float storm = clamp(rw_params0.z, 0.0, 1.0) * (1.0 - smoothstep(66.0, 76.0, surfaceY));
+    tint = mix(tint, vec3(0.006, 0.014, 0.026), storm * 0.8);
+    scatterK *= 1.0 + 0.6 * storm;
     absorb /= WATER_CLARITY;
     scatterK /= WATER_CLARITY;
 }

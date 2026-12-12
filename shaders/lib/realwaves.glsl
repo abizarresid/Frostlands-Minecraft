@@ -299,7 +299,9 @@ RwLocal rw_local(vec4 f, float offshore, float bank, float rogue, vec2 grad) {
 		if (rw_swellA.z > 0.0) steep += rw_tau / (rw_swellA.w * rw_swell_lf[j]) * amp * rw_swellA.z;
 		if (rw_swellB.z > 0.0) steep += rw_tau / (rw_swellB.w * rw_swell_lf[j]) * amp * rw_swellB.z;
 	}
-	l.chop_scale = steep > rw_max_steep ? rw_max_steep / steep : 1.0;
+	// Frostlands storm ocean (mod v14.3, SeaShaper.budget): the server raises the steepness budget in a storm through rw_windA.w (0 in calm / unpatched)
+	float max_steep = rw_max_steep * (1.0 + rw_windA.w);
+	l.chop_scale = steep > max_steep ? max_steep / steep : 1.0;
 	return l;
 }
 
@@ -632,6 +634,15 @@ RwSurface rw_eval(vec2 p, RwLocal l, float lag, bool detail) {
 		s.offset += vec3(l.shore_dir.x * up, min(0.25 * up, 0.24), l.shore_dir.y * up);
 	}
 
+	// Frostlands storm ocean (mod v14.3, SeaShaper.crest): peaked storm crests, flat troughs. rw_windB.w = crest sharpness x storm level
+	// (0 in calm / unpatched). Must match the server's WaveModelMixin exactly, or ships float off the drawn crests.
+	float crest_g = rw_windB.w;
+	if (crest_g > 0.0 && s.offset.y > 0.0) {
+		float hn = 0.5 * (l.hw_eff + l.hs_eff) + 0.25;
+		float y = s.offset.y;
+		s.offset.y = y + crest_g * y * y / hn;
+		s.normal.xz *= 1.0 + 2.0 * crest_g * y / hn;
+	}
 	s.jacobian = (1.0 - jac.x) * (1.0 - jac.y) - jac.z * jac.z;
 	// Hearth: never hand back NaN/inf (written as comparisons too, which survive fast-math compilers)
 	bool bad = any(isnan(s.offset)) || any(isinf(s.offset)) || any(isnan(s.normal))
