@@ -273,8 +273,8 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 
     vec3 result = mix(body, reflection, fresnel);
     result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), 0.16) * (1.0 - foam);
-    // whitecaps and breaking surf: white water, lit like snow
-    if (top && foam > 0.0) {
+    // whitecaps, breaking surf and waterfalls: white water, lit like snow
+    if (foam > 0.0) {
         // lit a little below snow, and never fully opaque, so it reads as wet foam rather than painted white
         vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * 0.32 + getTorchLight(blockLight) * 0.3 + 0.01);
         result = mix(result, foamCol, foam * 0.85);

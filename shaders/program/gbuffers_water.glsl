@@ -123,6 +123,22 @@ in float rwFoam;
 #include "/lib/winter.glsl"
 #endif
 
+// Waterfalls: white water streaming down the face. gN is the face's real (unmoved) normal, wp its world position.
+// Streaks run down the fall (or down the slope where water spills over a lip) and move with the water.
+float waterfallFoam(vec3 wp, vec3 gN, float dist) {
+    vec2 h = gN.xz;
+    float hl = length(h);
+    vec2 across = hl > 1e-3 ? vec2(-h.y, h.x) / hl : vec2(1.0, 0.0);
+    float u = dot(wp.xz, across);
+    float tm = mod(frameTimeCounter, 3600.0);
+    float v = wp.y + tm * WATERFALL_SPEED;                       // features move down as time goes on
+    float big = valueNoise(vec2(u * 2.2, v * 0.40));               // long ropes of white water
+    float fine = valueNoise(vec2(u * 6.0 + 17.0, v * 0.9 + tm * 2.5));
+    float near = smoothstep(96.0, 32.0, dist);                     // the fine streaks shimmer far away: fade them
+    float streak = mix(big, big * 0.6 + fine * 0.4, near);
+    return 0.35 + 0.65 * smoothstep(0.30, 0.80, streak);
+}
+
 /* RENDERTARGETS: 0,1,2 */
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outData;
@@ -133,10 +149,22 @@ void main() {
     outFoam = vec4(0.0);
     // size of this pixel on the water, so the finest ripples don't shimmer (worked out before any branching)
     rw_footprint = max(length(dFdx(rwRest.xz)), length(dFdy(rwRest.xz)));
+    // the face's real slope, from where its corners sit before any waves move them (also worked out before branching).
+    // Vanilla gives the sloped tops of spilling water a flat "up" normal, so they used to be drawn as flat lake surface:
+    // tilted mirror panels (the trapezoids) at the lip and the foot of every waterfall
+    vec3 gN = cross(dFdx(rwRest), dFdy(rwRest));
+    gN = dot(gN, gN) > 1e-14 ? normalize(gN) : vec3(0.0, 1.0, 0.0);
 
     if (blockId == ID_WATER) {
         vec3 wn = mat3(gbufferModelViewInverse) * n;
-        bool isTop = abs(wn.y) > 0.5;
+        // a top face that really slopes (water pouring over an edge, or spreading at the foot of a fall)
+        // is drawn as falling water, not as lake surface; gently sloped river currents stay surface
+        bool sloped = abs(wn.y) > 0.5 && abs(gN.y) < 0.94;
+        bool isTop = abs(wn.y) > 0.5 && !sloped;
+        if (sloped) {
+            vec3 sn = mat3(gbufferModelView) * gN;
+            n = dot(sn, mat3(gbufferModelView) * playerPos) > 0.0 ? -sn : sn;   // face the camera
+        }
 
     #ifdef REAL_WAVES
         bool rwHere = isTop && rw_active() && rwV2.x > 1e-3;
@@ -189,12 +217,15 @@ void main() {
             // invisible here; composite draws the surface
             outColor = vec4(0.0);
         } else {
-            // waterfalls and the sides of flowing water keep a hint of the
-            // vanilla texture so you can still see them moving
+            // waterfalls and the sides of flowing water: a sheet of water with the vanilla texture's movement in it,
+            // and white water streaming down (composite lights the white water like snow, from outFoam.r)
             vec4 tex = texture(gtexture, texcoord);
             float detail = luminance(tex.rgb);
             vec3 light = getAmbientColor() * lmcoord.y * lmcoord.y + getDirectLightColor() * 0.15 + getTorchLight(lmcoord.x) * 0.5;
-            outColor = vec4(vec3(0.20, 0.42, 0.45) * detail * light * 1.5, 0.30);
+            vec3 gNf = sloped ? gN : wn;
+            float white = WATERFALL_FOAM > 0.0 ? waterfallFoam(rwRest + cameraPosition, gNf, length(playerPos)) * WATERFALL_FOAM : 0.0;
+            outColor = vec4(mix(vec3(0.20, 0.42, 0.45), vec3(0.55, 0.68, 0.70), clamp(white, 0.0, 1.0)) * detail * light * 1.5, 0.30 + 0.25 * clamp(white, 0.0, 1.0));
+            outFoam = vec4(clamp(white * 0.85, 0.0, 1.0), 0.0, 0.0, 1.0);
         }
         // a: > 0.5 means water top surface, 0.1..0.5 means water side
         float mask = isTop ? 0.6 + 0.4 * lmcoord.y : 0.15 + 0.3 * lmcoord.y;
