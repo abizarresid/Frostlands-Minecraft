@@ -65,20 +65,15 @@ void main() {
             wfSig.w = 1.0;
         }
     #ifdef WATER_STREAMS
-        // Flowing Streams, the shape itself. Minecraft builds a stream running down steps as a flat-ish stretch on every
-        // block, a short ramp and a straight drop onto the next, so it reads as stairs. Its corner heights follow a
-        // pattern, though: thin corners (~0.3 of the block) at each lip, middling ones (~0.7) half way along, and full
-        // ones (1.0) where the water lands below a drop. Remapping every moving corner's height along a curve (thin ones
-        // to the floor, middling ones down to about half) puts those corners on one even slope: the stairs become a
-        // single incline of running water, the drop at each lip closes up. Only by height in the block, so every face
-        // sharing a corner moves it the same way (no cracks); still water (0.888), landing corners (1.0) and the block
-        // floor don't move, so pools, lakes and the foot of real waterfalls keep their shape. A thin film never sinks
-        // below 0.04 (it would flicker against the ground under it).
+        // Flowing Streams, the shape itself: a step in a stream is a ramp, a short straight drop and the landing, meeting
+        // at hard creases. Corners where the water runs thin (the lip just before a drop) are pulled down toward the
+        // floor, so the drop all but closes and the stream bends over the step in a gentle-steep-gentle S instead.
+        // Only by height in the block, so every face sharing a corner moves it the same way (no cracks); still water
+        // (0.888), full corners and the block floor don't move.
         bool moving = gl_Normal.y > 0.5 ? (wfSig.w > 0.5 && wfSig.x < 0.5) : (wfSig.y > 0.5);
-        if (moving && fy < 0.885) {
-            float t = fy / 0.888;
-            float h = max(mix(fy, 0.888 * t * t * t, 0.95), min(fy, 0.04));
-            playerPos.y += h - fy;
+        if (moving) {
+            float s = smoothstep(0.65, 0.15, fy);
+            playerPos.y -= 0.85 * s * fy;
             viewPos = gbufferModelView * vec4(playerPos, 1.0);
             rwRest = playerPos;
         }
@@ -383,11 +378,6 @@ void main() {
         if (isTop) {
             // invisible here; composite draws the surface
             outColor = vec4(0.0);
-        #ifdef WATER_STREAMS
-            // on a stream running down steps the water no longer drops at each step (see the vertex shader), so where
-            // it meets the next block is no landing: keep the splash for water landing in a pool or a flat run
-            splash *= 1.0 - 0.8 * smoothstep(0.25, 0.5, length(gN.xz) / max(abs(gN.y), 0.1));
-        #endif
             if (splash > 0.0) {
                 // rings of ripples running out from where the water lands
                 float gl = length(impGrad);
@@ -412,15 +402,10 @@ void main() {
                 // rough only where it lands below a step: imp runs smoothly over the surface (not triangle by triangle,
                 // which lit the spills up as flat pale bands), wavered so the foam line isn't straight block to block
                 float impW = imp + (valueNoise(wpS.xz * 1.9 + vec2(tmS * 0.3, 0.0)) - 0.5) * 0.6 * smoothstep(0.0, 0.3, imp);
-                // rough all along a steep run (the remapped corners make its slope even, so this no longer changes
-                // block by block), churned more where water lands in a pool or a flat run
-                float turb = clamp(max(impW * 0.75 * (1.0 - 0.6 * smoothstep(0.25, 0.5, slope)), smoothstep(0.2, 0.6, slope) * 0.75), 0.0, 1.0);
+                float turb = clamp(impW * 1.2, 0.0, 1.0);
                 vec4 st = streamWater(wpS, D, turb, dist);
                 vec3 nW = mat3(gbufferModelViewInverse) * n;
-                // the stream's own ripples on top of the slope it runs down: one even incline along the current
-                // (not each triangle's own tilt, which showed the diagonal of every block as a crease)
-                vec3 base = normalize(vec3(D.x * 0.45, 1.0, D.y * 0.45));
-                vec3 sN = normalize(base / base.y + vec3(st.x, 0.0, st.z) / max(st.y, 0.1));
+                vec3 sN = st.xyz;
                 if (nW.y < 0.0) sN.y = -sN.y;
                 // keep the splash ripples (already in n) on top of the stream where a fall lands
                 vec3 nS = normalize(sN + vec3(nW.x, 0.0, nW.z) * imp);
