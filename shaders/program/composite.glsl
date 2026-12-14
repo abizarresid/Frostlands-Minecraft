@@ -316,7 +316,9 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 //   box. 4 or 8 taps around the pixel, about a third of a block out, skipped where the taps land on another surface.
 // - Flowing Streams: a little white water along the banks of a running stream (taps that land on the ground or a wall
 //   right beside the water). Uses the same taps, so only with Water Joins on.
-void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, float stream) {
+// - Flowing Streams: the blend between running stream and still lake look is evened out over the same taps, so it
+//   doesn't change triangle by triangle where a stream flattens out over a lake.
+void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, inout float stream) {
     bool top = data.a > 0.5;
     vec3 n = decodeNormal(data.rg);
     vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
@@ -349,9 +351,10 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, flo
     float ppb = gbufferProjection[1][1] * 0.5 * viewHeight / max(-viewPos.z, 0.05);   // pixels per block here
     float r = clamp(0.32 * ppb, 1.5, 28.0);
     vec3 nSum = vec3(0.0);
-    float wSum = 0.0, fMax = 0.0, bank = 0.0;
+    float wSum = 0.0, fMax = 0.0, bank = 0.0, sSum = stream, sN = 1.0;
     for (int i = 0; i < TAPS; i++) {
-        float a = (float(i) + noise) * (6.2831853 / float(TAPS));
+        // turned a little from pixel to pixel (a full turn of noise left a screen-door stipple along the edges)
+        float a = (float(i) + 0.5 + (noise - 0.5) * 0.35) * (6.2831853 / float(TAPS));
         float ri = (TAPS == 8 && (i & 1) == 1) ? r * 0.55 : r;
         vec2 uv = texcoord + vec2(cos(a), sin(a)) * ri * px;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
@@ -364,6 +367,13 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, flo
             continue;
         }
         if (td > 0.9) continue;                                                        // another surface
+    #ifdef WATER_STREAMS
+        if (top && d.a > 0.5) {
+            float ta = texture(colortex2, uv).a;
+            sSum += ta > 0.5 ? clamp((ta - 0.51) / 0.49, 0.0, 1.0) : 0.0;
+            sN += 1.0;
+        }
+    #endif
         vec3 nt = decodeNormal(d.rg);
         // across an edge: the other kind of face (surface / falling sheet), or another face of the falling water turned
         // away from this one (the corner of a column, the fold between a spill and the face below it). Two surface
@@ -382,6 +392,7 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, flo
         foam = max(foam, fMax * 0.8 * b);
     }
     #ifdef WATER_STREAMS
+    if (top) stream = sSum / sN;
     if (bank > 0.0) {
         float tm = mod(frameTimeCounter, 3600.0);
         vec3 wp = pW + cameraPosition;

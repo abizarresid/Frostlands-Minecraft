@@ -64,6 +64,20 @@ void main() {
             wfSig.z = wfSig.y * fy;
             wfSig.w = 1.0;
         }
+    #ifdef WATER_STREAMS
+        // Flowing Streams, the shape itself: a step in a stream is a ramp, a short straight drop and the landing, meeting
+        // at hard creases. Corners where the water runs thin (the lip just before a drop) are pulled down toward the
+        // floor, so the drop all but closes and the stream bends over the step in a gentle-steep-gentle S instead.
+        // Only by height in the block, so every face sharing a corner moves it the same way (no cracks); still water
+        // (0.888), full corners and the block floor don't move.
+        bool moving = gl_Normal.y > 0.5 ? (wfSig.w > 0.5 && wfSig.x < 0.5) : (wfSig.y > 0.5);
+        if (moving) {
+            float s = smoothstep(0.65, 0.15, fy);
+            playerPos.y -= 0.85 * s * fy;
+            viewPos = gbufferModelView * vec4(playerPos, 1.0);
+            rwRest = playerPos;
+        }
+    #endif
     }
     rwNormal = vec3(0.0, 1.0, 0.0); rwFoam = 0.0;
 #ifdef REAL_WAVES
@@ -264,6 +278,7 @@ void main() {
     float det = dPx.x * dPy.y - dPx.y * dPy.x;
     vec2 impGrad = abs(det) > 1e-12 ? vec2(dPy.y * dI.x - dPx.y * dI.y, dPx.x * dI.y - dPy.x * dI.x) / det : vec2(0.0);
 #ifdef WATER_STREAMS
+    float edgeFw = fwidth(wfSig.y);   // > 0 all over a short side face (a drop), 0 on a full-height falling column
     // which way the water runs, read from Minecraft's own flowing texture: it turns the texture on each block so that
     // its v axis points along the flow (Sodium does the same). Unlike the slope of each triangle this is the same over
     // the whole block and steady from block to block, so the streaks don't break along the folds.
@@ -348,6 +363,16 @@ void main() {
     #ifdef WATER_STREAMS
         float fl = length(flowV);
         vec2 D = fl > 1e-6 ? flowV / fl : (length(gN.xz) > 1e-3 ? normalize(gN.xz) : vec2(0.0, 1.0));
+        // the short side face where a stream drops down a step (its top edge below the full block, and not the edge of
+        // still water seen through glass or ice, which sits at 0.888)
+        bool dropFace = false;
+        if (!isTop && abs(wn.y) < 0.5 && (wfSig.y > 1e-3 || edgeFw > 1e-5)) {
+            float eh = wfSig.y > 1e-3 ? wfSig.z / wfSig.y : 0.0;
+            dropFace = !(wfSig.y > 1e-3 && abs(eh - 0.8879) < 0.004);
+        }
+        bool topMask = isTop || dropFace;
+    #else
+        bool topMask = isTop;
     #endif
 
         if (isTop) {
@@ -368,11 +393,16 @@ void main() {
             }
         #ifdef WATER_STREAMS
             // moving water: one running current in place of the faceted triangles (the lake ripples stay on still water)
-            streamW = rwHere ? 0.0 : max(max(smoothstep(0.0, 0.6, wfSig.w), imp), steep ? 1.0 : 0.0);
+            // how much of a stream it is: water running down a slope, or stirred where it lands. Thin water spreading
+            // nearly flat (over a lake or a basin) keeps the blue lake look, blending smoothly into the stream as it
+            // steepens (composite evens the blend out across neighbouring triangles, with Water Joins on)
+            float slope = length(gN.xz) / max(abs(gN.y), 0.1);
+            streamW = rwHere ? 0.0 : smoothstep(0.0, 0.6, wfSig.w) * max(smoothstep(0.03, 0.24, slope), clamp(imp * 1.5, 0.0, 1.0));
             if (streamW > 0.0) {
-                float slope = length(gN.xz) / max(abs(gN.y), 0.1);
-                // rough where it lands below a step (imp runs smoothly over the surface) and on the spills themselves
-                float turb = clamp(max(imp * 1.2, smoothstep(0.15, 0.6, slope) * 0.85), 0.0, 1.0);
+                // rough only where it lands below a step: imp runs smoothly over the surface (not triangle by triangle,
+                // which lit the spills up as flat pale bands), wavered so the foam line isn't straight block to block
+                float impW = imp + (valueNoise(wpS.xz * 1.9 + vec2(tmS * 0.3, 0.0)) - 0.5) * 0.6 * smoothstep(0.0, 0.3, imp);
+                float turb = clamp(impW * 1.2, 0.0, 1.0);
                 vec4 st = streamWater(wpS, D, turb, dist);
                 vec3 nW = mat3(gbufferModelViewInverse) * n;
                 vec3 sN = st.xyz;
@@ -388,6 +418,28 @@ void main() {
             if (WATERFALL_FOAM > 0.0 && rapids > 0.0)
                 outFoam.r = max(outFoam.r, waterfallFoam(wpS, gN, dist) * WATERFALL_FOAM * rapids * 0.7);
         #endif
+    #ifdef WATER_STREAMS
+        } else if (dropFace) {
+            // Flowing Streams: the short drop at a step, drawn by composite as part of the stream (it was a pale sheet
+            // with hard edges top and bottom, so every step read as a box). Shaded as the stream bending over the step:
+            // the normal is flat (like the water above and below) at both edges and leans downstream in between.
+            outColor = vec4(0.0);
+            float t = clamp(wfSig.y, 0.0, 1.0);                         // 0 at the foot of the drop, 1 at its top edge
+            vec3 outN = mat3(gbufferModelViewInverse) * viewNormal;    // out of the water, the way it pours
+            vec2 Dd = length(outN.xz) > 1e-3 ? normalize(outN.xz) : D;
+            float lean = sin(3.14159 * t);
+            vec3 nP = vec3(Dd.x * 1.3 * lean, 1.0, Dd.y * 1.3 * lean);
+            // white water: none at the lip (like the water running into it), churning up toward the foot where it lands
+            // (like the landing below), the line wavering across the step
+            float edgeH = wfSig.y > 1e-3 ? wfSig.z / wfSig.y : 0.3;
+            float rough = (1.0 - t) * 1.35 + (valueNoise(wpS.xz * 2.3 + vec2(0.0, tmS * 0.8)) - 0.5) * 0.7 - 0.15;
+            float turb = clamp(rough, 0.0, 1.0) * smoothstep(0.03, 0.25, edgeH);
+            vec4 st = streamWater(wpS, Dd, turb, dist);
+            vec3 nW = normalize(nP + vec3(st.x, 0.0, st.z) / max(st.y, 0.1));
+            n = mat3(gbufferModelView) * nW;
+            outFoam.r = st.w;
+            streamW = 1.0;
+    #endif
         } else {
             // waterfalls, water spilling over a lip, and the sides of flowing water: a sheet of water with white water
             // streaming down it (composite lights the white water like snow, from outFoam.r)
@@ -451,7 +503,7 @@ void main() {
             outFoam = vec4(clamp(white * 0.85, 0.0, 1.0), 0.0, 0.0, 1.0);
         }
         // a: > 0.5 means water top surface, 0.1..0.5 means water side
-        float mask = isTop ? 0.6 + 0.4 * lmcoord.y : 0.15 + 0.3 * lmcoord.y;
+        float mask = topMask ? 0.6 + 0.4 * lmcoord.y : 0.15 + 0.3 * lmcoord.y;
         outData = vec4(encodeNormal(n), lmcoord.x, mask);
         // remember when we're looking at the surface from underneath (under a wave, or swimming)
         // only a real "from below" when the surface is above your eyes: tilted wave faces seen at a grazing angle
