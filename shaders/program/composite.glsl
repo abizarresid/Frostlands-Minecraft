@@ -197,7 +197,8 @@ float sunGlint(vec3 n, vec3 V, vec3 L, float roughness) {
     return min(D * F * NdotL * 0.25, 6.0);
 }
 
-vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir, float dist, float foam) {
+// stream: 0..1, how much this pixel is a running stream (Flowing Streams; 0 on still water and on falling sheets)
+vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir, float dist, float foam, float stream) {
     bool top = data.a > 0.5;
     float skyLight = top ? (data.a - 0.6) / 0.4 : (data.a - 0.15) / 0.3;
     skyLight = clamp(skyLight, 0.0, 1.0);
@@ -219,7 +220,8 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     vec2 refrUV = texcoord;
     if (top) {
         // bend the view by the surface normal in screen space, gently (it used to shift up to 6% of the screen)
-        vec2 offset = n.xy * vec2(1.0, viewWidth / viewHeight) * 0.025 * clamp(rawDepth * 0.35, 0.0, 1.0) / (1.0 + dist * 0.05);
+        // (a running stream bends the bed more, so the blocks under it waver instead of showing as crisp boxes)
+        vec2 offset = n.xy * vec2(1.0, viewWidth / viewHeight) * 0.025 * (1.0 + 1.5 * stream) * clamp(rawDepth * 0.35, 0.0, 1.0) / (1.0 + dist * 0.05);
         vec2 bent = clamp(texcoord + offset, 0.001, 0.999);
         // fade the bend out smoothly where the bent sample isn't underwater (shore, fish, plants, the hand):
         // the old hard on/off switch made things under the water jump back and forth as ripples moved
@@ -251,6 +253,16 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     vec3 scatterCol = waterTint *
         (getAmbientColor() * skyLight * skyLight * 2.4 + sunCol * surfShadow * 0.35 + getTorchLight(blockLight) * 0.3 + 0.01);
     vec3 body = refracted * transmit + scatterCol * scatterAmount;
+#ifdef WATER_STREAMS
+    if (stream > 0.0) {
+        // a running stream is stirred up and full of bubbles: it scatters light, so the bed shows through softly, and it
+        // turns a clearer green where it runs gently (white water, from gbuffers_water, takes over where it's rough)
+        vec3 streamCol = vec3(0.075, 0.19, 0.16) *
+            (getAmbientColor() * skyLight * skyLight * 1.7 + sunCol * surfShadow * 0.30 + getTorchLight(blockLight) * 0.3 + 0.01);
+        float murk = stream * (0.55 + 0.25 * foam) * clamp(waterDepth * 2.0, 0.0, 1.0);
+        body = mix(body, streamCol, murk);
+    }
+#endif
 
     // --- reflection
     float cosTheta = clamp(dot(-viewDir, n), 0.0, 1.0);
@@ -275,8 +287,11 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     // falling water is broken up and frothy: it doesn't mirror the sky like a glassy panel
     if (!top) fresnel *= 0.45;
 #endif
+#ifdef WATER_STREAMS
+    fresnel *= 1.0 - 0.55 * stream;   // nor does a running stream mirror the sky like a pond
+#endif
     vec3 result = mix(body, reflection, fresnel);
-    result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), 0.16) * (1.0 - foam);
+    result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), 0.16 + 0.16 * stream) * (1.0 - foam);
     // whitecaps, breaking surf and waterfalls: white water, lit like snow
     if (foam > 0.0) {
         // lit a little below snow, and never fully opaque, so it reads as wet foam rather than painted white
@@ -299,7 +314,9 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 // - Water Joins: the normal (and the white water) is blended with the water just across an edge: a lip, the foot of a
 //   fall, the corner of a falling column. The flat faces of the blocks then shade like water curving round, not like a
 //   box. 4 or 8 taps around the pixel, about a third of a block out, skipped where the taps land on another surface.
-void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist) {
+// - Flowing Streams: a little white water along the banks of a running stream (taps that land on the ground or a wall
+//   right beside the water). Uses the same taps, so only with Water Joins on.
+void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, float stream) {
     bool top = data.a > 0.5;
     vec3 n = decodeNormal(data.rg);
     vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
@@ -332,15 +349,21 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist) {
     float ppb = gbufferProjection[1][1] * 0.5 * viewHeight / max(-viewPos.z, 0.05);   // pixels per block here
     float r = clamp(0.32 * ppb, 1.5, 28.0);
     vec3 nSum = vec3(0.0);
-    float wSum = 0.0, fMax = 0.0;
+    float wSum = 0.0, fMax = 0.0, bank = 0.0;
     for (int i = 0; i < TAPS; i++) {
         float a = (float(i) + noise) * (6.2831853 / float(TAPS));
         float ri = (TAPS == 8 && (i & 1) == 1) ? r * 0.55 : r;
         vec2 uv = texcoord + vec2(cos(a), sin(a)) * ri * px;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
         vec4 d = texture(colortex1, uv);
-        if (d.a <= 0.1) continue;                                                      // not water
-        if (distance(screenToView(uv, texture(depthtex0, uv).r), viewPos) > 0.9) continue;   // another surface
+        float td = distance(screenToView(uv, texture(depthtex0, uv).r), viewPos);
+        if (d.a <= 0.1) {                                                              // not water
+        #ifdef WATER_STREAMS
+            if (stream > 0.0 && td < 0.7) bank += 1.0;                                 // the bank, right beside it
+        #endif
+            continue;
+        }
+        if (td > 0.9) continue;                                                        // another surface
         vec3 nt = decodeNormal(d.rg);
         // across an edge: the other kind of face (surface / falling sheet), or another face of the falling water turned
         // away from this one (the corner of a column, the fold between a spill and the face below it). Two surface
@@ -358,6 +381,15 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist) {
         data.rg = encodeNormal(n);
         foam = max(foam, fMax * 0.8 * b);
     }
+    #ifdef WATER_STREAMS
+    if (bank > 0.0) {
+        float tm = mod(frameTimeCounter, 3600.0);
+        vec3 wp = pW + cameraPosition;
+        float lace = valueNoise(wp.xz * 3.1 + vec2(tm * 0.7, -tm * 0.4)) * 0.6 + valueNoise(wp.xz * 7.3 - tm * 0.9) * 0.4;
+        float bf = smoothstep(0.0, 0.5, bank / float(TAPS)) * smoothstep(0.35, 0.75, lace);
+        foam = max(foam, bf * 0.6 * stream * WATERFALL_FOAM);
+    }
+    #endif
 #endif
 }
 
@@ -679,12 +711,16 @@ void main() {
     if (isWater && fromBelow && isEyeInWater != 2) {
         color = renderUnderside(color, data, viewDir);
     } else if (isWater && isEyeInWater == 0) {
-    #if WATER_JOINS > 0
-        if (extra.a > 0.5 && dist < 64.0) waterJoins(data, extra.r, viewPos, dist);
-    #else
-        if (extra.a > 0.5 && dist < 64.0 && WATERFALL_SPLASH > 0.0 && data.a <= 0.5) waterJoins(data, extra.r, viewPos, dist);
+        float stream = 0.0;
+    #ifdef WATER_STREAMS
+        if (extra.a > 0.5 && data.a > 0.5) stream = clamp((extra.a - 0.51) / 0.49, 0.0, 1.0);
     #endif
-        color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r);
+    #if WATER_JOINS > 0
+        if (extra.a > 0.5 && dist < 64.0) waterJoins(data, extra.r, viewPos, dist, stream);
+    #else
+        if (extra.a > 0.5 && dist < 64.0 && WATERFALL_SPLASH > 0.0 && data.a <= 0.5) waterJoins(data, extra.r, viewPos, dist, stream);
+    #endif
+        color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r, stream);
     }
 
 #ifdef WATER_HOLE_DEBUG

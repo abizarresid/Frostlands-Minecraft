@@ -32,6 +32,7 @@ const float shadowDistanceRenderMul = 1.0;
 #define WATERFALL_SPEED 7.0     // [4.0 5.5 7.0 9.0 12.0]  how fast the white water streams down, blocks per second
 #define WATERFALL_SHEET               // falls drawn as one flowing sheet: no block-by-block texture, rounded over the lip, ropes of water
 #define WATERFALL_SPLASH 1.0    // [0.0 0.5 1.0 1.5]  white water, churn and ripples where a fall or a step lands in water (0 = off)
+#define WATER_STREAMS                 // moving water (streams, spills, the water running down steps) drawn as one flowing current instead of faceted glass
 #define WATER_JOINS 1           // [0 1 2]  smooth the edges where falls meet pools and lips: 0 = off, 1 = fast (4 samples), 2 = smooth (8 samples)
 //#define BOAT_WAKES                  // the mod's foam trail and wake ridges behind boats (off: they look fake with Hearth's water)
 #define WAVE_QUALITY 0          // [0 1]  0 = Fast (waves worked out per block corner), 1 = Full (every detail per pixel; heavy)
