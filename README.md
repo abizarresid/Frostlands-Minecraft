@@ -53,6 +53,7 @@ At the top of **Shader Options** there's a profile button:
 - **Sunset, Night & Moon:** pick a mood for each part of the day: Sunrise, Morning, Midday, Afternoon, Sunset and Night. Each look has three choices per part of the day.
 - **Surface detail:** Texture Depth, Coated Textures and Block Outlines, for the crisp look.
 - **Water:** Auto water colour. The sea and lowland lakes are dark forest-lake water; mountain lakes are glacial turquoise.
+- **Waterfalls** (in Water): falls and stepped streams are drawn as one sheet of flowing water, curving over the lip, with white water streaming down (**Waterfall Sheet**, **Waterfall White Water**, **Waterfall Speed**). Where a fall or a step lands in water there's churned white water, spray and rings of ripples, and the fall runs into the pool with no cut line (**Waterfall Splash**). **Water Joins** smooths the edges where water meets water at an angle.
 - **Underwater** (in Water): clear blue-green water you can see ~20 blocks through, soft light shafts from the surface, rippling light on the sea floor, the surface seen from below with refraction, and a gentle wobble. **Underwater Fog** sets how far you can see.
 - **Winter:**
   - Northern lights: slow green and violet curtains low in the northern sky on clear nights in snowy biomes.

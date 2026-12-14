@@ -29,6 +29,7 @@ out vec3 rwRest;             // the water surface point before the waves move it
 out vec4 rwV0, rwV1, rwV2, rwV3;   // local wave parameters for the fragment stage (rw_pack)
 out vec3 rwNormal;           // Fast quality: the wave normal worked out at this block corner
 out float rwFoam;            // Fast quality: foam at this block corner
+out vec4 wfSig;              // what this corner tells us about falling water, from its height in the block (see below)
 
 void main() {
     texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
@@ -42,6 +43,28 @@ void main() {
 
     rwRest = playerPos;
     rwV0 = vec4(0.0); rwV1 = vec4(0.0); rwV2 = vec4(0.0); rwV3 = vec4(0.0);
+
+    // Falling water, read from where this corner sits in its block (before any waves move it). Minecraft puts the top
+    // corners of still water at 0.888 of the block, of flowing water lower, and lifts a corner to the full block
+    // (0.999) when the water beside it has more water on top: a column falling past, or the foot of a step. Side faces
+    // run from the block floor (0) to those same heights, and to the full block on a falling column.
+    //  x: top faces: 1 at a corner lifted by a falling column beside it (where a fall lands), 0 elsewhere
+    //  y: side faces: 1 at a top corner below the full block (the lip the water pours over, or still water's edge),
+    //     0 at the floor and all along a full-height falling column
+    //  z: y times that corner's height, so z / y in the fragment is the height of the face's top edge
+    //  w: top faces: 1 at a corner that isn't at still-water height (moving water); side faces: 1
+    wfSig = vec4(0.0);
+    if (blockId == ID_WATER) {
+        float fy = fract(playerPos.y + cameraPosition.y);
+        if (gl_Normal.y > 0.5) {
+            wfSig.x = (fy > 0.95 || fy < 0.01) ? 1.0 : 0.0;
+            wfSig.w = abs(fy - 0.8879) > 0.002 ? 1.0 : 0.0;
+        } else if (gl_Normal.y > -0.5) {
+            wfSig.y = (fy > 0.02 && fy < 0.95) ? 1.0 : 0.0;
+            wfSig.z = wfSig.y * fy;
+            wfSig.w = 1.0;
+        }
+    }
     rwNormal = vec3(0.0, 1.0, 0.0); rwFoam = 0.0;
 #ifdef REAL_WAVES
     if (blockId == ID_WATER && rw_active()) {
@@ -114,6 +137,7 @@ in vec3 rwRest;
 in vec4 rwV0, rwV1, rwV2, rwV3;
 in vec3 rwNormal;
 in float rwFoam;
+in vec4 wfSig;
 
 #include "/lib/sky.glsl"
 #include "/lib/shadows.glsl"
@@ -139,10 +163,54 @@ float waterfallFoam(vec3 wp, vec3 gN, float dist) {
     return 0.35 + 0.65 * smoothstep(0.30, 0.80, streak);
 }
 
+#ifdef WATERFALL_SHEET
+// Waterfall Sheet: the fall drawn as one sheet of water running down the face, in place of Minecraft's texture (which
+// repeats block by block, so a fall read as a stack of blocks). The pattern is worked out from the world position in 3D
+// with the part along the flow taken out, so it runs on unbroken across block seams and round the corners of a falling
+// column. F: the way the water runs (straight down a fall, down the slope where it spills over a lip), A: across it.
+// x: white water (0.35..1, like waterfallFoam), y: how steeply the ropes of water rise and fall across the flow (for the
+// normal), z: fine detail for the sheet's colour.
+vec3 waterfallSheet(vec3 wp, vec3 F, vec3 A, float dist) {
+    float tm = mod(frameTimeCounter, 3600.0);
+    float along = dot(wp, F) - tm * WATERFALL_SPEED;              // features run down the face as time goes on
+    vec3 q = wp - F * dot(wp, F);
+    vec3 p = q * 2.2 + F * along * 0.40;
+    float big = valueNoise3D(p);                                   // long ropes of white water
+    float near = smoothstep(96.0, 32.0, dist);                     // the fine streaks shimmer far away: fade them
+    float ropes = 0.0, fine = 0.5;
+    if (near > 0.0) {
+        ropes = (valueNoise3D(p + A * 0.13) - big) / 0.13 * smoothstep(64.0, 16.0, dist);
+        fine = valueNoise3D(q * 6.0 + F * (along * 0.9 - tm * 2.5) + 17.0);
+    }
+    float streak = mix(big, big * 0.6 + fine * 0.4, near);
+    return vec3(0.35 + 0.65 * smoothstep(0.30, 0.80, streak), ropes, fine);
+}
+#endif
+
+// Waterfall Splash: churned white water where a fall (or a step in a stream) lands. imp is 1 right at the falling
+// column and 0 a block away (from the lifted corners, wfSig.x). Big soft patches drift and break up away from the column;
+// close up, fine flecks of spray fizz on the water.
+float waterfallSplash(vec3 wp, float imp, float tm, float dist) {
+    float a = valueNoise(wp.xz * 2.6 + vec2(tm * 0.9, -tm * 0.6));
+    float b = valueNoise(wp.xz * 5.5 - vec2(tm * 1.7, tm * 1.3));
+    float churn = a * 0.6 + b * 0.4;
+    // solid white right at the column, breaking up into patches about half a block out
+    float f = smoothstep(0.30, 0.85, imp * (0.45 + 1.1 * churn));
+    // and a lace of bubbles drifting further out, fading to nothing a block away (hides the block-shaped edge)
+    float lace = smoothstep(0.55, 0.85, valueNoise(wp.xz * 4.3 + vec2(-tm * 0.5, tm * 0.8)) * 0.6 + churn * 0.5);
+    f = max(f, lace * smoothstep(0.0, 0.6, imp) * 0.55);
+    if (dist < 24.0) {
+        float fizz = step(0.82, hash12(floor(wp.xz * 12.0) + floor(tm * 12.0) * vec2(7.13, 3.71)));
+        f += fizz * 0.3 * smoothstep(0.3, 0.9, imp) * smoothstep(24.0, 12.0, dist);
+    }
+    return clamp(f * WATERFALL_SPLASH, 0.0, 1.0);
+}
+
 /* RENDERTARGETS: 0,1,2 */
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outData;
-layout(location = 2) out vec4 outFoam;   // r: whitecaps and breaking surf, g: 1 = water surface seen from below
+layout(location = 2) out vec4 outFoam;   // r: whitecaps, surf and white water, g: 1 = water surface seen from below,
+                                         // a: moving water (falls, streams, where a fall lands) for composite's Water Joins
 
 void main() {
     vec3 n = gl_FrontFacing ? viewNormal : -viewNormal;
@@ -154,6 +222,12 @@ void main() {
     // tilted mirror panels (the trapezoids) at the lip and the foot of every waterfall
     vec3 gN = cross(dFdx(rwRest), dFdy(rwRest));
     gN = dot(gN, gN) > 1e-14 ? normalize(gN) : vec3(0.0, 1.0, 0.0);
+    // which way leads toward the falling column on the water around it (also before branching): the slope of wfSig.x
+    // across the surface, from its screen-space change and the surface's own
+    vec2 dI = vec2(dFdx(wfSig.x), dFdy(wfSig.x));
+    vec2 dPx = dFdx(rwRest.xz), dPy = dFdy(rwRest.xz);
+    float det = dPx.x * dPy.y - dPx.y * dPy.x;
+    vec2 impGrad = abs(det) > 1e-12 ? vec2(dPy.y * dI.x - dPx.y * dI.y, dPx.x * dI.y - dPy.x * dI.x) / det : vec2(0.0);
 
     if (blockId == ID_WATER) {
         vec3 wn = mat3(gbufferModelViewInverse) * n;
@@ -213,18 +287,87 @@ void main() {
         }
     #endif
 
+        float dist = length(playerPos);
+        vec3 wpS = rwRest + cameraPosition;
+        float tmS = mod(frameTimeCounter, 3600.0);
+        // where a fall or a step lands: churned white water (Waterfall Splash)
+        float imp = clamp(wfSig.x, 0.0, 1.0);
+        float splash = (WATERFALL_SPLASH > 0.0 && imp > 0.003) ? waterfallSplash(wpS, imp, tmS, dist) : 0.0;
+        // moving water, for composite's Water Joins: still lakes and the sea are left alone
+        float flowFlag = (wfSig.w > 0.001 || imp > 0.003) ? 1.0 : 0.0;
+
         if (isTop) {
             // invisible here; composite draws the surface
             outColor = vec4(0.0);
+            if (splash > 0.0) {
+                // rings of ripples running out from where the water lands
+                float gl = length(impGrad);
+                if (gl > 1e-4) {
+                    vec2 outward = -impGrad / gl;
+                    float ph = (1.0 - imp) * 10.0 - tmS * 7.0 + valueNoise(wpS.xz * 1.7) * 2.5;
+                    float tilt = cos(ph) * 0.28 * imp * WATERFALL_SPLASH;
+                    vec3 nW = mat3(gbufferModelViewInverse) * n;
+                    nW = normalize(nW - vec3(outward.x, 0.0, outward.y) * tilt * sign(nW.y));
+                    n = mat3(gbufferModelView) * nW;
+                }
+                outFoam.r = max(outFoam.r, splash);
+            }
+            // rapids: where a surface tilts more than a river's gentle slope (just below a step), a little white water
+            float rapids = smoothstep(0.99, 0.94, abs(gN.y));
+            if (WATERFALL_FOAM > 0.0 && rapids > 0.0)
+                outFoam.r = max(outFoam.r, waterfallFoam(wpS, gN, dist) * WATERFALL_FOAM * rapids * 0.7);
         } else {
-            // waterfalls and the sides of flowing water: a sheet of water with the vanilla texture's movement in it,
-            // and white water streaming down (composite lights the white water like snow, from outFoam.r)
+            // waterfalls, water spilling over a lip, and the sides of flowing water: a sheet of water with white water
+            // streaming down it (composite lights the white water like snow, from outFoam.r)
+            vec3 gNf = sloped ? gN : wn;
+            if (dot(gNf, playerPos) > 0.0) gNf = -gNf;   // face the camera
+            // the edge of a still lake or pond seen through glass or ice is not a waterfall: its top edge sits at
+            // still-water height (falls and lips run to the full block or lower)
+            float edgeW = clamp(wfSig.y, 0.0, 1.0);
+            float edgeH = edgeW > 1e-3 ? wfSig.z / wfSig.y : 1.0;
+            bool stillSide = !sloped && edgeW > 1e-3 && abs(edgeH - 0.8879) < 0.004;
+            if (stillSide) flowFlag = 0.0;
+            vec3 light = getAmbientColor() * lmcoord.y * lmcoord.y + getTorchLight(lmcoord.x) * 0.5;
+            float white;
+        #ifdef WATERFALL_SHEET
+            vec3 F = vec3(0.0, -1.0, 0.0) + gNf * gNf.y;
+            F = dot(F, F) > 1e-6 ? normalize(F) : vec3(0.0, -1.0, 0.0);
+            vec3 A = normalize(cross(F, gNf));
+            vec3 sh = waterfallSheet(wpS, F, A, dist);
+            vec3 nW = gNf;
+            float clear = 0.0;   // the water is glassy where it first pours over the lip, and turns white as it falls
+            if (sloped) {
+                // spilling over an edge: flattens toward the water above at the high end, and steepens into the drop
+                // at the low end, so it curves over the lip instead of folding at block edges
+                float s = smoothstep(0.92, 0.40, fract(wpS.y));
+                vec3 outH = normalize(vec3(gNf.x, 0.0, gNf.z));
+                nW = normalize(gNf + vec3(0.0, 0.7 * (1.0 - s), 0.0) + outH * (0.7 * s));
+                clear = (1.0 - s) * 0.3;
+            } else if (edgeW > 1e-3 && !stillSide) {
+                // the short face the water pours over: rounded over its top edge
+                nW = normalize(gNf + vec3(0.0, 1.2 * edgeW * edgeW, 0.0));
+                clear = edgeW * 0.5;
+            }
+            nW = normalize(nW + A * (sh.y * 0.12));   // ropes of water
+            white = stillSide ? 0.0 : sh.x * WATERFALL_FOAM * (1.0 - clear) * (sloped ? 1.2 : 1.0);   // spills are churned
+            white = max(white, splash);
+            float wc = clamp(white, 0.0, 1.0);
+            vec3 L = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
+            light += getDirectLightColor() * (0.08 + 0.22 * max(dot(nW, L), 0.0)) * lmcoord.y * lmcoord.y;
+            float detail = 0.80 + 0.35 * (sh.z - 0.5);
+            outColor = vec4(mix(vec3(0.20, 0.42, 0.45), vec3(0.55, 0.68, 0.70), wc) * detail * light * 1.5,
+                            stillSide ? 0.30 : 0.38 + 0.32 * wc);
+            n = mat3(gbufferModelView) * nW;
+        #else
+            // (v1.8.3) Minecraft's own texture, block by block
             vec4 tex = texture(gtexture, texcoord);
             float detail = luminance(tex.rgb);
-            vec3 light = getAmbientColor() * lmcoord.y * lmcoord.y + getDirectLightColor() * 0.15 + getTorchLight(lmcoord.x) * 0.5;
-            vec3 gNf = sloped ? gN : wn;
-            float white = WATERFALL_FOAM > 0.0 ? waterfallFoam(rwRest + cameraPosition, gNf, length(playerPos)) * WATERFALL_FOAM : 0.0;
-            outColor = vec4(mix(vec3(0.20, 0.42, 0.45), vec3(0.55, 0.68, 0.70), clamp(white, 0.0, 1.0)) * detail * light * 1.5, 0.30 + 0.25 * clamp(white, 0.0, 1.0));
+            light += getDirectLightColor() * 0.15;
+            white = (WATERFALL_FOAM > 0.0 && !stillSide) ? waterfallFoam(wpS, gNf, dist) * WATERFALL_FOAM : 0.0;
+            white = max(white, splash);
+            float wc = clamp(white, 0.0, 1.0);
+            outColor = vec4(mix(vec3(0.20, 0.42, 0.45), vec3(0.55, 0.68, 0.70), wc) * detail * light * 1.5, 0.30 + 0.25 * wc);
+        #endif
             outFoam = vec4(clamp(white * 0.85, 0.0, 1.0), 0.0, 0.0, 1.0);
         }
         // a: > 0.5 means water top surface, 0.1..0.5 means water side
@@ -234,7 +377,7 @@ void main() {
         // only a real "from below" when the surface is above your eyes: tilted wave faces seen at a grazing angle
         // from above can also face away from the camera, and used to paint dark boxes over swimmers
         bool belowSurface = isTop && !gl_FrontFacing && playerPos.y > -0.05;
-        outFoam = vec4(outFoam.r, belowSurface ? 1.0 : 0.0, 0.0, 1.0);
+        outFoam = vec4(outFoam.r, belowSurface ? 1.0 : 0.0, 0.0, flowFlag);
     } else {
         vec4 albedo = texture(gtexture, texcoord) * glcolor;
         if (albedo.a < 0.02) discard;

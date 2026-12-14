@@ -271,15 +271,94 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     }
 #endif
 
+#ifdef WATERFALL_SHEET
+    // falling water is broken up and frothy: it doesn't mirror the sky like a glassy panel
+    if (!top) fresnel *= 0.45;
+#endif
     vec3 result = mix(body, reflection, fresnel);
     result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), 0.16) * (1.0 - foam);
     // whitecaps, breaking surf and waterfalls: white water, lit like snow
     if (foam > 0.0) {
         // lit a little below snow, and never fully opaque, so it reads as wet foam rather than painted white
-        vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * 0.32 + getTorchLight(blockLight) * 0.3 + 0.01);
+        float foamSun = 0.32;
+    #ifdef WATERFALL_SHEET
+        // white water on a falling sheet is a little brighter where it turns toward the sun, so the curve over a lip and
+        // the ropes of water show in it (surfaces keep the flat v1.8.3 lighting)
+        if (!top) foamSun *= 0.8 + 0.6 * max(dot(wn, normalize(mat3(gbufferModelViewInverse) * shadowLightPosition)), 0.0);
+    #endif
+        vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * foamSun + getTorchLight(blockLight) * 0.3 + 0.01);
         result = mix(result, foamCol, foam * 0.85);
     }
     return result;
+}
+
+// Where falls meet pools and lips (Water Joins and Waterfall Splash). Only on moving water (gbuffers_water marks it in
+// colortex2.a), so still lakes and the open sea cost nothing extra.
+// - The foot of a fall: a falling sheet just above the water it lands in turns to white water, so the sheet runs into
+//   the splash on the surface (gbuffers_water) with no cut line. Two taps a little below this point.
+// - Water Joins: the normal (and the white water) is blended with the water just across an edge: a lip, the foot of a
+//   fall, the corner of a falling column. The flat faces of the blocks then shade like water curving round, not like a
+//   box. 4 or 8 taps around the pixel, about a third of a block out, skipped where the taps land on another surface.
+void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist) {
+    bool top = data.a > 0.5;
+    vec3 n = decodeNormal(data.rg);
+    vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+    vec2 px = 1.0 / vec2(viewWidth, viewHeight);
+    float noise = ign(gl_FragCoord.xy);
+
+    if (!top && WATERFALL_SPLASH > 0.0) {
+        float above = 9.0;   // how high this point of the falling sheet is above the water surface below it
+        for (int i = 0; i < 2; i++) {
+            vec3 q = pW - vec3(0.0, i == 0 ? 0.5 : 1.3, 0.0);
+            vec3 sq = viewToScreen((gbufferModelView * vec4(q, 1.0)).xyz);
+            if (sq.x < 0.0 || sq.x > 1.0 || sq.y < 0.0 || sq.y > 1.0) continue;
+            if (texture(colortex1, sq.xy).a <= 0.5) continue;   // no water surface there
+            vec3 h = (gbufferModelViewInverse * vec4(screenToView(sq.xy, texture(depthtex0, sq.xy).r), 1.0)).xyz;
+            float dy = pW.y - h.y;
+            if (dy > -0.1 && dy < 1.8 && length(h.xz - pW.xz) < 3.0) above = min(above, max(dy, 0.0));
+        }
+        // solid white just above the water, rising higher up the ropes of white water already streaming down the
+        // sheet (foam), so the white climbs the fall in uneven tongues instead of stopping at a straight line
+        float foot = 1.0 - smoothstep(0.0, 0.6 + 0.9 * foam, above);
+        foam = max(foam, clamp(foot * (1.0 + 0.3 * noise) * WATERFALL_SPLASH, 0.0, 1.0));
+    }
+
+#if WATER_JOINS > 0
+    #if WATER_JOINS == 1
+    const int TAPS = 4;
+    #else
+    const int TAPS = 8;
+    #endif
+    float ppb = gbufferProjection[1][1] * 0.5 * viewHeight / max(-viewPos.z, 0.05);   // pixels per block here
+    float r = clamp(0.32 * ppb, 1.5, 28.0);
+    vec3 nSum = vec3(0.0);
+    float wSum = 0.0, fMax = 0.0;
+    for (int i = 0; i < TAPS; i++) {
+        float a = (float(i) + noise) * (6.2831853 / float(TAPS));
+        float ri = (TAPS == 8 && (i & 1) == 1) ? r * 0.55 : r;
+        vec2 uv = texcoord + vec2(cos(a), sin(a)) * ri * px;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
+        vec4 d = texture(colortex1, uv);
+        if (d.a <= 0.1) continue;                                                      // not water
+        if (distance(screenToView(uv, texture(depthtex0, uv).r), viewPos) > 0.9) continue;   // another surface
+        vec3 nt = decodeNormal(d.rg);
+        // across an edge: the other kind of face (surface / falling sheet), or another face of the falling water turned
+        // away from this one (the corner of a column, the fold between a spill and the face below it). Two surface
+        // pixels are never blended, so the ripples and waves on rivers stay sharp.
+        bool tt = d.a > 0.5;
+        float edge = (tt != top) ? 1.0 : (top ? 0.0 : smoothstep(0.99, 0.8, dot(nt, n)));
+        if (edge <= 0.0) continue;
+        nSum += nt * edge;
+        wSum += edge;
+        fMax = max(fMax, texture(colortex2, uv).r * edge);
+    }
+    if (wSum > 0.0) {
+        float b = min(1.0, 2.0 * wSum / float(TAPS));   // 1 right at the edge, fading to 0 a third of a block in
+        n = normalize(n + normalize(nSum) * b);
+        data.rg = encodeNormal(n);
+        foam = max(foam, fMax * 0.8 * b);
+    }
+#endif
 }
 
 // The water surface seen from underneath. Looking steeply up you see the world above through a bright
@@ -595,11 +674,16 @@ void main() {
     }
 #endif
 
-    vec2 extra = texture(colortex2, texcoord).rg;
+    vec4 extra = texture(colortex2, texcoord);
     bool fromBelow = data.a > 0.5 && isEyeInWater == 1 && !farLand;   // the wave mod moves isEyeInWater with the waves
     if (isWater && fromBelow && isEyeInWater != 2) {
         color = renderUnderside(color, data, viewDir);
     } else if (isWater && isEyeInWater == 0) {
+    #if WATER_JOINS > 0
+        if (extra.a > 0.5 && dist < 64.0) waterJoins(data, extra.r, viewPos, dist);
+    #else
+        if (extra.a > 0.5 && dist < 64.0 && WATERFALL_SPLASH > 0.0 && data.a <= 0.5) waterJoins(data, extra.r, viewPos, dist);
+    #endif
         color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r);
     }
 
