@@ -27,14 +27,27 @@ float fireFlicker(vec3 worldPos, float dist) {
 // (1.15x near, up to 1.5x from ~100 blocks), so the bloom picks them out and a village reads as lit up from a hill.
 // Only the light itself twinkles (its glow, and the block light on its own faces): the light it casts around it is
 // block light, which Firelight Flicker owns.
-// worldPos: absolute world position. worldNormal: this face's normal (to find the block the face belongs to).
-float lightTwinkle(vec3 worldPos, vec3 worldNormal, float dist) {
+// v1.8.5 (Sid: "the blocks glitch for some reason with the light", in a candle- and end-rod-lit vault):
+// - Only lights out under the sky twinkle (the festive village-at-night look). Underground and indoors every candle and
+//   end rod pulsed out of step with the next, only at night, which read as the lights glitching.
+// - The block is found from the face's real (flat) normal. It used the normal after Generated Normals' bumps, which
+//   tilts up to ~60 degrees, so texels near the edge of a sea lantern, glowstone or lamp hashed into the block beside it
+//   and twinkled out of step with the rest of the face: a speckled flickering rim, several pixels wide up close.
+// pPos: position relative to the player (playerPos). worldNormal: this face's normal (only its side is used).
+// skyLight: lightmap 0..1.
+float lightTwinkle(vec3 pPos, vec3 worldNormal, float dist, float skyLight) {
 #if defined NETHER || defined END
     return 1.0;
 #else
-    float night = getNightFactor(getSunHeight());
+    // flat face normal from the position's screen derivatives (taken before any early return; id is flat per triangle,
+    // so a pixel quad never straddles two kinds of block), turned to the side the shading normal is on
+    vec3 fN = cross(dFdx(pPos), dFdy(pPos));
+    fN = dot(fN, fN) > 1e-14 ? normalize(fN) : worldNormal;
+    if (dot(fN, worldNormal) < 0.0) fN = -fN;
+    float night = getNightFactor(getSunHeight()) * smoothstep(0.45, 0.85, skyLight);
     if (night <= 0.001) return 1.0;
-    float h = hash13(floor(worldPos - worldNormal * 0.02) + 0.5);
+    vec3 worldPos = pPos + cameraPosition;
+    float h = hash13(floor(worldPos - fN * 0.02) + 0.5);
     float t = frameTimeCounter * (0.35 + 0.35 * h) + h * 61.0;            // its own speed and phase
     float n = valueNoise(vec2(t, h * 37.0)) * 0.7 + (0.5 + 0.5 * sin(t * 1.7 + h * 6.2832)) * 0.3;
     float twinkle = 1.0 + (n - 0.5) * 0.7 * TWINKLE_STRENGTH;
@@ -88,7 +101,7 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 #ifdef TWINKLE_LIGHTS
     float twinkle = 1.0;
     if (id == ID_TWINKLE) {
-        twinkle = lightTwinkle(playerPos + cameraPosition, worldNormal, length(playerPos));
+        twinkle = lightTwinkle(playerPos, worldNormal, length(playerPos), skyLight);
         torch *= twinkle;
     }
 #endif
