@@ -327,8 +327,6 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 //   box. 4 or 8 taps around the pixel, about a third of a block out, skipped where the taps land on another surface.
 // - Flowing Streams: a little white water along the banks of a running stream (taps that land on the ground or a wall
 //   right beside the water). Uses the same taps, so only with Water Joins on.
-// - Flowing Streams: the blend between running stream and still lake look is evened out over the same taps, so it
-//   doesn't change triangle by triangle where a stream flattens out over a lake.
 // Cost (v1.8.5): only moving-water pixels (colortex2.a) call this. Each Water Joins tap fetches colortex1 first and
 // stops there when the tap can't matter (off the water, with no stream bank to look for); surface-beside-surface taps
 // (most of a stream) take colortex2 only, with no depth; only taps across an edge or onto the bank read depth. Taps
@@ -399,7 +397,7 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float depth0, f
     bool wantBank = false;
     #endif
     vec3 nSum = vec3(0.0);
-    float wSum = 0.0, fMax = 0.0, bank = 0.0, sSum = stream, sN = 1.0;
+    float wSum = 0.0, fMax = 0.0, bank = 0.0;
     // turned a little from pixel to pixel (a full turn of noise left a screen-door stipple along the edges); one sin/cos
     // for the first tap, then each next tap is the last one turned by a fixed step
     float a0 = (0.5 + (noise - 0.5) * 0.35) * (6.2831853 / float(TAPS));
@@ -414,19 +412,10 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float depth0, f
         vec4 d = textureLod(colortex1, uv, 0.0);
         bool isW = d.a > 0.1;
         if (!isW && !wantBank) continue;                                               // not water, no bank to find
-    #ifdef WATER_STREAMS
-        if (top && d.a > 0.5) {
-            // surface beside surface: only the stream blend is evened out (two surface pixels are never blended, so the
-            // ripples and waves on rivers stay sharp). No depth test here (v1.8.5): it was the costliest part, and
-            // averaging a blend weight with the stream just behind a rim can't be seen.
-            float ta = textureLod(colortex2, uv, 0.0).a;
-            sSum += ta > 0.5 ? clamp((ta - 0.51) / 0.49, 0.0, 1.0) : 0.0;
-            sN += 1.0;
-            continue;
-        }
-    #else
-        if (top && d.a > 0.5) continue;                                                // surface beside surface: never blended
-    #endif
+        // surface beside surface: never blended, so the ripples and waves on rivers stay sharp. (v1.8.5: the stream blend
+        // used to be averaged over these taps too; gbuffers_water now makes it smooth from the block corners, so a tap
+        // here costs one fetch, and the middle of a stream 4 fetches in all, was 12)
+        if (top && d.a > 0.5) continue;
         float td = distance(tapView(uv, textureLod(depthtex0, uv, 0.0).r), vC);
         if (!isW) {                                                                    // not water
             if (td < 0.7) bank += 1.0;                                                 // the bank, right beside it
@@ -452,7 +441,6 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float depth0, f
         foam = max(foam, fMax * 0.8 * b);
     }
     #ifdef WATER_STREAMS
-    if (top) stream = mix(stream, sSum / sN, jf);
     if (bank > 0.0) {
         float tm = mod(frameTimeCounter, 3600.0);
         vec3 wp = pW + cameraPosition;

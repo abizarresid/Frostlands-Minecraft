@@ -76,10 +76,12 @@ void main() {
         // floor, so the drop all but closes and the stream bends over the step in a gentle-steep-gentle S instead.
         // Only by height in the block, so every face sharing a corner moves it the same way (no cracks); still water
         // (0.888), full corners and the block floor don't move.
+        // v1.8.5: gentler, and never closer than 0.07 to the block floor. The old pull (0.85 * fy below 0.65) left thin
+        // water 0.017 above the ground (it flickered through) and folded mixed-height blocks into steep shards.
         bool moving = gl_Normal.y > 0.5 ? (wfSig.w > 0.5 && wfSig.x < 0.5) : (wfSig.y > 0.5);
         if (moving) {
-            float s = smoothstep(0.65, 0.15, fy);
-            playerPos.y -= 0.85 * s * fy;
+            float drop = smoothstep(0.86, 0.25, fy) * 0.28 * fy;
+            playerPos.y -= fy - max(fy - drop, min(fy, 0.07));
             viewPos = gbufferModelView * vec4(playerPos, 1.0);
             rwRest = playerPos;
         }
@@ -255,30 +257,32 @@ float waterfallSplash(vec3 wp, float imp, float tm, float dist) {
 // where it's turbulent, and standing chevrons (riffles) where it tumbles over steps.
 // D: the way the water runs (world xz, unit), turb: 0 (gentle) .. 1 (just below a step, steep). Returns the world normal
 // (xyz) and white water (w).
+// v1.8.5 (Sid: "faceted shards", "sparking out in a flat form"): the pattern was laid out along D, the way the water
+// runs, which Minecraft sets block by block, and in raw world coordinates (dot(wp.xz, D) is ~1500 here): where the
+// current turned from one block to the next the whole pattern jumped, so every bend shattered into shards. Now the noise
+// lives in plain world xz and is carried along D (two layers half a cycle apart, crossfaded, the usual flow-map trick),
+// so a turn only shifts it by about a block; and the normal tilts are 2-3x stronger, so it reads as rough moving water
+// rather than smooth glass. Cost: 4 valueNoiseD near (2 far), was 5-6 valueNoise.
 vec4 streamWater(vec3 wp, vec2 D, float turb, float dist) {
     float tm = mod(frameTimeCounter, 3600.0);
-    vec2 A = vec2(-D.y, D.x);
-    float al = dot(wp.xz, D), ac = dot(wp.xz, A);
-    float spd = WATERFALL_SPEED * 0.3;                              // a stream runs slower than a fall
+    float cyc = tm * 1.2;
+    float ph0 = fract(cyc), ph1 = fract(cyc + 0.5);
+    float w = abs(2.0 * ph0 - 1.0);                                 // layer 1's weight: 0 when it jumps back
+    float flowAmt = WATERFALL_SPEED * 0.26;                          // noise cells per cycle (~1.5 blocks/s at speed 7)
+    vec2 base = wp.xz * 1.4;
+    vec2 o0 = D * (ph0 * flowAmt), o1 = D * (ph1 * flowAmt) + vec2(7.3, 3.1);
     float near = smoothstep(80.0, 24.0, dist);                      // fine detail would shimmer far off
-    vec2 p1 = vec2(ac * 3.2, (al - tm * spd) * 0.45);               // long streaks along the current
-    float s1 = valueNoise(p1);
-    vec2 p2 = vec2(ac * 6.0 + 9.1, (al - tm * spd * 1.8) * 1.3);    // choppy, faster, mostly where it's rough
-    float s2 = valueNoise(p2);
-    vec3 nW = vec3(D.x * 0.05, 1.0, D.y * 0.05);                    // a gentle lean downstream
-    float white = 0.0;
-    if (near > 0.0) {
-        float gA = (valueNoise(p1 + vec2(0.3, 0.0)) - s1) / 0.3 * 0.75;    // the streaks rise and fall across the flow
-        float gL = (valueNoise(p2 + vec2(0.0, 0.3)) - s2) / 0.3;    // the chop rises and falls along it
-        // riffles: V-shaped standing waves, still on the water while it runs through them, strongest at steps
-        float ph = al * 5.0 + abs(fract(ac * 0.55) - 0.5) * 7.0 + valueNoise(wp.xz * 0.9) * 2.5 + sin(tm * 1.3) * 0.3;
-        float rif = sin(ph) * (0.03 + 0.08 * turb);
-        vec2 tilt = A * (gA * 0.07) + D * (gL * 0.05 * (0.4 + turb) + rif);
-        nW.xz += tilt * near;
-    }
+    vec3 big = mix(valueNoiseD(base - o0), valueNoiseD(base - o1), w);
+    vec3 fine = vec3(0.5, 0.0, 0.0);
+    if (near > 0.0) fine = mix(valueNoiseD(base * 2.3 - o0 * 2.3 + 3.1), valueNoiseD(base * 2.3 - o1 * 2.3 + 3.1), w);
+    vec3 nW = vec3(D.x * 0.06, 1.0, D.y * 0.06);                    // a gentle lean downstream
+    // height field: big swells plus a finer chop, rougher where it tumbles and in rain
+    vec2 grad = (big.yz + fine.yz * 2.3 * 0.45 * near) * 1.4;
+    float amp = (0.12 + 0.14 * turb) * (1.0 + rainStrength * 0.5);
+    nW.xz -= grad * amp;
     // white water: a few flecks riding a gentle current, breaking into rapids where it's rough
-    float f = s1 * 0.45 + s2 * 0.55;
-    white = smoothstep(0.72 - 0.42 * turb, 0.95 - 0.30 * turb, f) * (0.30 + 0.70 * turb) * WATERFALL_FOAM;
+    float f = mix(big.x, big.x * 0.55 + fine.x * 0.45, near);
+    float white = smoothstep(0.70 - 0.38 * turb, 0.93 - 0.26 * turb, f) * (0.25 + 0.75 * turb) * WATERFALL_FOAM;
     return vec4(normalize(nW), white);
 }
 #endif
@@ -364,8 +368,17 @@ void main() {
         #endif
         }
     #endif
+    #ifdef WATER_STREAMS
+        // how much of a top face is drawn as a running stream: from its corners only (moving water, and where a fall
+        // lands), which every triangle and every block shares, so it runs on smoothly. v1.8.5: it came from each
+        // triangle's own slope, so one block's two triangles could be lake and stream: faceted shards at every corner.
+        float streamPre = (isTop && !rwHere) ? clamp(smoothstep(0.0, 0.35, wfSig.w) + clamp(wfSig.x, 0.0, 1.0) * 1.2, 0.0, 1.0) : 0.0;
+        bool lakeRipples = !(streamPre >= 0.999 && wfSig.x <= 0.0);   // fully stream: the lake ripples would be replaced
+    #else
+        bool lakeRipples = true;
+    #endif
     #ifdef WATER_WAVES
-        if (isTop && !rwHere) {
+        if (isTop && !rwHere && lakeRipples) {
             vec3 waveN = getWaterNormal(playerPos.xz + cameraPosition.xz, length(playerPos));
         #ifdef WATER_SWELL_ON
             // tilt the surface with the swell as well as the small ripples
@@ -416,11 +429,8 @@ void main() {
             }
         #ifdef WATER_STREAMS
             // moving water: one running current in place of the faceted triangles (the lake ripples stay on still water)
-            // how much of a stream it is: water running down a slope, or stirred where it lands. Thin water spreading
-            // nearly flat (over a lake or a basin) keeps the blue lake look, blending smoothly into the stream as it
-            // steepens (composite evens the blend out across neighbouring triangles, with Water Joins on)
-            float slope = length(gN.xz) / max(abs(gN.y), 0.1);
-            streamW = rwHere ? 0.0 : smoothstep(0.0, 0.6, wfSig.w) * max(smoothstep(0.03, 0.24, slope), clamp(imp * 1.5, 0.0, 1.0));
+            // how much of a stream it is (streamPre, above: moving water, or stirred where a fall lands)
+            streamW = streamPre;
             if (streamW > 0.0) {
                 // rough only where it lands below a step: imp runs smoothly over the surface (not triangle by triangle,
                 // which lit the spills up as flat pale bands), wavered so the foam line isn't straight block to block
