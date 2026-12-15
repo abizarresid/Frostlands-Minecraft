@@ -186,7 +186,7 @@ void waterLook(float surfaceY, out vec3 absorb, out vec3 tint, out float scatter
 }
 
 // GGX highlight for the sun on the water
-float sunGlint(vec3 n, vec3 V, vec3 L, float roughness) {
+float sunGlint(vec3 n, vec3 V, vec3 L, float roughness, float maxGlint) {
     vec3 H = normalize(L - V);
     float NdotH = max(dot(n, H), 0.0);
     float NdotL = max(dot(n, L), 0.0);
@@ -194,7 +194,7 @@ float sunGlint(vec3 n, vec3 V, vec3 L, float roughness) {
     float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
     float D = a2 / (3.14159 * d * d);
     float F = 0.02 + 0.98 * pow(1.0 - max(dot(H, -V), 0.0), 5.0);
-    return min(D * F * NdotL * 0.25, 6.0);
+    return min(D * F * NdotL * 0.25, maxGlint);
 }
 
 // stream: 0..1, how much this pixel is a running stream (Flowing Streams; 0 on still water and on falling sheets)
@@ -275,11 +275,13 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     vec2 hitUV;
     // far water and rays pointing up into the sky just reflect the sky (most of the open ocean): skip the trace
     float rUp = (mat3(gbufferModelViewInverse) * R).y;
-    if (dist < 48.0 && fresnel > 0.05 && rUp > 0.02 && traceReflection(viewPos, R, noise, hitUV)) {
+    // (v1.8.5: not on falling sheets or thick white water, which scatter instead of mirroring: the crisp reflected
+    //  trees on frothy water looked fake, and those pixels skip the ray march)
+    if (top && foam < 0.75 && dist < 48.0 && fresnel > 0.05 && rUp > 0.02 && traceReflection(viewPos, R, noise, hitUV)) {
         // a hit on something under the water surface isn't a reflection: ignore it (those flashed in and out)
         bool underwater = texture(depthtex0, hitUV).r < texture(depthtex1, hitUV).r - 1e-5;
         vec2 edge = smoothstep(0.0, 0.08, hitUV) * smoothstep(1.0, 0.92, hitUV);
-        if (!underwater) reflection = mix(reflection, texture(colortex0, hitUV).rgb, edge.x * edge.y * smoothstep(0.02, 0.10, rUp));
+        if (!underwater) reflection = mix(reflection, texture(colortex0, hitUV).rgb, edge.x * edge.y * smoothstep(0.02, 0.10, rUp) * (1.0 - 0.6 * stream));
     }
 #endif
 
@@ -290,11 +292,18 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 #ifdef WATER_STREAMS
     fresnel *= 1.0 - 0.55 * stream;   // nor does a running stream mirror the sky like a pond
 #endif
+    // moving water (streams, falls, the white water on them) is rough: broad, broken highlights instead of a flat mirror
+    // sparkle (v1.8.5, Sid: "glossiness that's sparking out in a flat form"). Still lakes and the sea keep their look.
+    float moving = top ? stream : 1.0;
+    float rough = top ? mix(0.16, 0.44, stream) : 0.65;
+    rough = mix(rough, 0.88, clamp(foam, 0.0, 1.0) * moving);
+    rough = max(rough, moving * clamp(dist * 0.006, 0.0, 0.3));       // further off, each pixel covers more ripples
+    fresnel *= 1.0 - 0.8 * clamp(foam, 0.0, 1.0) * moving;             // froth scatters instead of mirroring the sky
     vec3 result = mix(body, reflection, fresnel);
 #ifdef WATERFALL_SHEET
     vec3 behind = refracted;   // the scene behind a falling sheet (for its soft edges, below)
 #endif
-    result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), 0.16 + 0.16 * stream) * (1.0 - foam);
+    result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), rough, mix(6.0, 2.0, moving)) * (1.0 - foam);
     // whitecaps, breaking surf and waterfalls: white water, lit like snow
     if (foam > 0.0) {
         // lit a little below snow, and never fully opaque, so it reads as wet foam rather than painted white
