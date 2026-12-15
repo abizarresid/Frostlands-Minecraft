@@ -17,6 +17,10 @@ void main() {
 const bool colortex0MipmapEnabled = true;   // the blurred copy for bloom and light pillars (skipped when both are off)
 #endif
 uniform sampler2D colortex0;
+#if defined LIGHT_RAYS && defined SHADOWS && !defined NETHER && !defined END
+    #define HAS_LIGHT_RAYS
+uniform sampler2D colortex4;   // Light Rays (composite1)
+#endif
 #if defined LIGHT_PILLARS && !defined NETHER && !defined END
 uniform sampler2D depthtex0;
 #endif
@@ -848,6 +852,20 @@ void main() {
     vec3 color = texture(colortex0, clamp(texcoord + frostBend, 0.0005, 0.9995)).rgb;
 #else
     vec3 color = texture(colortex0, texcoord).rgb;
+#endif
+
+#ifdef HAS_LIGHT_RAYS
+    {
+        // Light Rays, softened: four bilinear taps 1.5 px out (a 4x4 tent) plus the centre, so the per-pixel dither of
+        // the march blends into smooth shafts. 5 fetches per pixel.
+        vec2 px = 1.5 / vec2(viewWidth, viewHeight);
+        vec3 r = texture(colortex4, texcoord).rgb * 2.0;
+        r += texture(colortex4, texcoord + vec2( px.x,  px.y)).rgb;
+        r += texture(colortex4, texcoord + vec2(-px.x,  px.y)).rgb;
+        r += texture(colortex4, texcoord + vec2( px.x, -px.y)).rgb;
+        r += texture(colortex4, texcoord + vec2(-px.x, -px.y)).rgb;
+        color += max(r / 6.0, 0.0);
+    }
 #endif
 
     // soft, wide bloom

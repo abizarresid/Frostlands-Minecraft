@@ -62,6 +62,10 @@ const float shadowDistanceRenderMul = 1.0;
 //#define GODRAYS                     // sun rays (7 samples on every pixel)
 #define GODRAY_STRENGTH 0.75    // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 #define GODRAY_SAMPLES 7        // [7 10 16]  sun ray samples per pixel: more = smoother shafts, costs more on every pixel
+#define LIGHT_RAYS                    // shafts of sun or moon light through windows and openings, in a soft dust haze (needs Shadows)
+#define LIGHT_RAYS_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
+#define LIGHT_RAY_SAMPLES 6     // [4 6 8 12 16]  shadow-map samples per pixel along the view: more = smoother shafts, costs more
+#define LIGHT_RAYS_GLASS              // the shafts take the colour of stained glass they pass through
 #define CLOUD_STYLE 1           // [0 1 2]  0 = off, 1 = flat (fast), 2 = 3D (slow)
 #define CLOUD_COVERAGE 0.55     // [0.2 0.3 0.4 0.45 0.5 0.55 0.6 0.7 0.8]
 #define CLOUD_QUALITY 0         // [0 1 2]  3D clouds only: 0 = fast, 1 = balanced, 2 = pretty
