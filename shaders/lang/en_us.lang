@@ -1,18 +1,18 @@
 screen.LIGHTING=Lighting
 screen.WATER=Water
-screen.ATMOSPHERE=Sky & Atmosphere
-screen.POST=Camera & Colour
+screen.ATMOSPHERE=Haze
+screen.POST=Textures & Colour Grade
 
 option.SUN_BRIGHTNESS=Sunlight Brightness
 option.AMBIENT_BRIGHTNESS=Shadow Brightness
 option.INDOOR_AMBIENT=Indoor Ambient
-option.INDOOR_AMBIENT.comment=A soft floor of light in rooms, vaults and caves, out of reach of the sky: a dim room stays dim but you can see its walls, and a few candles light more than the blocks right beside them. Outdoors (under the open sky) nothing changes, so nights stay dark. 0 turns it off (the old pitch-black rooms); 1 is about as bright as an unlit cave in vanilla Minecraft.
+option.INDOOR_AMBIENT.comment=A soft floor of light in rooms and caves away from the sky, so dim rooms stay dim but visible. Outdoors is unchanged. 0 = off.
 option.TORCH_BRIGHTNESS=Torch Brightness
 option.FIRELIGHT_FLICKER=Firelight Flicker
-option.FIRELIGHT_FLICKER.comment=Light from torches, lanterns, campfires and hearths flickers gently, and warms the colours it falls on a little. Any block light flickers, so glowstone and lamps do too, softly (with Twinkling Lights on, those lights' own faces twinkle instead).
+option.FIRELIGHT_FLICKER.comment=Light from torches, lanterns and fires flickers gently and warms nearby colours a little.
 option.FIRELIGHT_STRENGTH=Firelight Flicker Strength
 option.TWINKLE_LIGHTS=Twinkling Lights
-option.TWINKLE_LIGHTS.comment=At night, out under the sky, lanterns, sea lanterns, glowstone, shroomlights, redstone lamps, candles, end rods and copper bulbs twinkle softly, each at its own slow pace, so a string of lights never pulses together. They glow a little brighter at night, more so far away, so villages look festive from a hill. Lights indoors and underground stay steady. Torches and campfires keep their firelight flicker. Costs almost nothing.
+option.TWINKLE_LIGHTS.comment=At night, lanterns, candles and other lights out under the sky twinkle softly, each at its own pace. Lights indoors stay steady.
 option.TWINKLE_STRENGTH=Twinkle Strength
 option.SHADOW_SOFTNESS=Shadow Softness
 option.shadowMapResolution=Shadow Quality
@@ -33,16 +33,16 @@ option.WATERFALL_FOAM.comment=Falling water turns into streaming white water. 0 
 option.WATERFALL_SPEED=Waterfall Speed
 option.WATERFALL_SPEED.comment=How fast the white water streams down a waterfall.
 option.WATERFALL_SHEET=Waterfall Sheet
-option.WATERFALL_SHEET.comment=Falls and stepped streams are drawn as one sheet of flowing water instead of Minecraft's block-by-block texture: no seams between blocks, curving over the lip, ropes of water running down. Off: the v1.8.3 look. Costs very little.
+option.WATERFALL_SHEET.comment=Falls drawn as one sheet of flowing water with ropes of white water, instead of the block-by-block texture.
 option.WATERFALL_SPLASH=Waterfall Splash
-option.WATERFALL_SPLASH.comment=Where a fall or a step in a stream lands in water: churned white water, spray fizzing on the surface and rings of ripples running out, and the falling water turns white just above it, so the fall runs into the pool with no cut line. 0 turns it off. Costs very little.
+option.WATERFALL_SPLASH.comment=Foam and spray where a fall or a step lands, on water or on the ground. 0 turns it off.
 option.WATER_STREAMS=Flowing Streams
-option.WATER_STREAMS.comment=Streams, spills and water running down steps drawn as one moving current: streaks and ripples that run with the water, chevrons where it tumbles over a step, white water on the steep parts and along the banks, clearer and greener where it runs gently, and less glassy, so the facets of Minecraft's flowing water and the blocks under it don't show. Steps are reshaped so the water rolls over them in a curve instead of a ramp, a drop and a landing. Thin water spreading nearly flat over a lake keeps the lake look. Still lakes, rivers and the sea are unchanged. Costs a little where moving water fills the screen (off in Potato).
+option.WATER_STREAMS.comment=Streams and water running down steps drawn as one moving current instead of faceted glass. Lakes and the sea are unchanged. Off in Potato.
 option.WATER_JOINS=Water Joins
 value.WATER_JOINS.0=Off
 value.WATER_JOINS.1=Fast
 value.WATER_JOINS.2=Smooth
-option.WATER_JOINS.comment=Smooths the hard edges where water meets water at an angle: the lip of a fall, the foot of a fall in a pool, the corners of a falling column. Only on falls and streams, never on still lakes or the sea. Fast looks at 4 nearby points within 48 blocks, Smooth at 8 within 64. The costliest of the waterfall options when a lot of moving water is on screen.
+option.WATER_JOINS.comment=Smooths the edges where falls meet pools and lips. Fast looks at 4 nearby points within 48 blocks, Smooth at 8 within 64.
 option.BOAT_WAKES=Boat Wakes
 option.BOAT_WAKES.comment=The wave mod's foam trail behind boats. Off by default: it looks fake with this water.
 option.WAVE_RANGE=Wave Distance
@@ -61,7 +61,7 @@ option.GODRAY_STRENGTH=Sun Ray Strength
 option.GODRAY_SAMPLES=Sun Ray Quality
 option.GODRAY_SAMPLES.comment=Samples per pixel for the sun rays. More gives smoother shafts and costs more on every pixel.
 option.EXPOSURE=Brightness
-option.BLOOM_STRENGTH=Glow (Bloom)
+option.BLOOM_STRENGTH=Glow Strength
 option.SATURATION=Colour Saturation
 option.WARMTH=Warmth
 option.VIGNETTE=Vignette
@@ -96,9 +96,9 @@ option.WATER_HOLE_DEBUG.comment=Paints any spot where the water surface is missi
 value.WATER_STYLE.3=Auto (by height)
 option.GLACIAL_START=Glacial Lakes From
 option.GLACIAL_START.comment=Auto water style: water higher than this turns glacial turquoise; the sea and lowland lakes stay dark.
-screen.LOOK=Look Style & Mood
-option.LOOK_STYLE=Look Style
-option.LOOK_STYLE.comment=Overall colour grading and atmosphere preset. Hearth Classic preserves the original look unchanged.
+screen.LOOK=Look Style Details
+option.LOOK_STYLE=Look
+option.LOOK_STYLE.comment=The overall colour and mood. Hearth Classic is the original look.
 value.LOOK_STYLE.0=Hearth Classic
 value.LOOK_STYLE.1=PNW Moody
 value.LOOK_STYLE.2=Clear Winter
@@ -111,7 +111,7 @@ option.SHADOW_COOLNESS=Shadow Coolness
 option.SHADOW_COOLNESS.comment=Strength of the cool teal-slate (PNW) or frost-blue (Winter) tint in shadows and midtones.
 value.SHADOW_COOLNESS.-1.0=Style Default
 
-option.BLACK_LIFT=Filmic Black Lift
+option.BLACK_LIFT=Lift Deep Shadows
 option.BLACK_LIFT.comment=Raises the darkest blacks for a soft, matte filmic look. Set to 0.0 for crisp deep blacks.
 value.BLACK_LIFT.-1.0=Style Default
 
@@ -119,7 +119,7 @@ option.WARM_ACCENT_POP=Warm Accent Pop
 option.WARM_ACCENT_POP.comment=Keeps lanterns, warm signs, and Christmas reds vivid against cool shadows and mist.
 value.WARM_ACCENT_POP.-1.0=Style Default
 
-option.MOOD_CONTRAST=Mood Contrast
+option.MOOD_CONTRAST=Contrast
 option.MOOD_CONTRAST.comment=Strength of the filmic S-curve contrast. Higher values deepen foreground shadows while haze softens the distance.
 value.MOOD_CONTRAST.-1.0=Style Default
 
@@ -132,24 +132,17 @@ option.MOUNTAIN_CLOUDS.comment=Density of low cloud wisps hugging forested mount
 value.MOUNTAIN_CLOUDS.-1.0=Style Default
 option.HORIZON_HAZE=Horizon Haze
 option.HORIZON_HAZE.comment=Blends the sky at the horizon into the sea haze, so the far sea has no visible edge.
-screen.SKY=Sunset, Night & Moon
-screen.SKY=Sky, Sunset & Night
-screen.SKY.comment=Sunset moods, night atmospheres, procedural moon, and stars.
+screen.SKY=Time of Day Moods
+screen.SKY.comment=Moods for sunrise, morning, midday and afternoon, and the moon and stars.
 
 option.SUNSET_STYLE=Sunset Mood
-option.SUNSET_STYLE.comment=Sunset mood tuned to your active Look Style. PNW Moody: 0 Default, 1 Mt. Rainier Alpenglow (pastel dusk, pink peaks), 2 Cascades Golden Hour (amber valley haze, strong backlit glow). Classic & Winter also offer Alpenglow and Golden Hour variants.
-value.SUNSET_STYLE.0=Default
-value.SUNSET_STYLE.1=Alpenglow (Rainier / Pastel)
-value.SUNSET_STYLE.2=Golden Hour (Cascades / Amber)
+option.SUNSET_STYLE.comment=The colour of dusk. What each style looks like depends on the Look.
 
 option.NIGHT_STYLE=Night Mood
-option.NIGHT_STYLE.comment=Night mood tuned to your active Look Style. PNW Moody: 0 Default, 1 Blue Hour Forest Fog, 2 Dark Rainforest. Classic: 1 Moonlit Mist, 2 Starry Clear. Clear Winter: 1 Moonlit Snow Blue, 2 Arctic Starlight.
-value.NIGHT_STYLE.0=Default
-value.NIGHT_STYLE.1=Blue Hour / Moonlit Mist
-value.NIGHT_STYLE.2=Dark Rainforest / Starry Clear
+option.NIGHT_STYLE.comment=The feel of the night. What each style looks like depends on the Look.
 
-option.SUNSET_INTENSITY=Sunset Intensity
-option.SUNSET_INTENSITY.comment=Strength of sunset sky colours, sun glow, and sunset colour grading.
+option.SUNSET_INTENSITY=Sunrise & Sunset Strength
+option.SUNSET_INTENSITY.comment=How strong the sunrise and sunset colours are.
 
 option.ALPENGLOW=Alpenglow Strength
 option.ALPENGLOW.comment=Intensity of the pink-coral alpenglow on sunlit snow peaks and bright highlights in Alpenglow sunset styles.
@@ -176,11 +169,11 @@ profile.LAPTOP=Laptop (fanless MacBook)
 profile.BALANCED=Balanced
 profile.HIGH=High
 profile.GAMING=Gaming PC
-profile.comment=Laptop is tuned to keep a fanless MacBook cool. Potato turns off shadows, sun rays, bloom and reflections for weak machines. Gaming PC is for an RTX-class graphics card: far shadows, smoother sun rays, 3D clouds at their best, full-detail waves and the smoothest northern lights.
+profile.comment=Pick one to set everything at once. Laptop keeps a fanless MacBook cool; Potato is for weak machines; Gaming PC is for a strong graphics card.
 option.SHADOWS=Shadows
 option.SHADOWS.comment=Sun shadows. The most expensive feature: the world is drawn twice. Off = much cooler and faster.
-option.BLOOM=Bloom
-option.BLOOM.comment=Soft glow around bright lights and the sun.
+option.BLOOM=Glow Around Lights
+option.BLOOM.comment=A soft glow around bright lights and the sun.
 value.LOOK_STYLE.3=Dreamy
 
 option.PASTEL_AMOUNT=Dreamy Pastel Amount
@@ -200,8 +193,8 @@ option.WORLD_OUTLINE=Block Outlines
 option.WORLD_OUTLINE.comment=Soft dark outlines on block edges and silhouettes, for a crisp, defined look.
 option.WORLD_OUTLINE_STRENGTH=Outline Strength
 
-option.DAY_INTENSITY=Day Style Intensity
-option.DAY_INTENSITY.comment=Strength of the selected Day Style look (sky, sunlight, shadow fill, and colour grade). Has no effect when Day Style is Default.
+option.DAY_INTENSITY=Daytime Mood Strength
+option.DAY_INTENSITY.comment=How strong the morning, midday and afternoon moods are.
 option.SUNRISE_STYLE=Sunrise Style
 option.SUNRISE_STYLE.comment=Mood for dawn (23000-1500), tailored to the active Look Style. Classic: 1 Rosy Pastel Dawn, 2 Golden Clear Dawn. PNW Moody: 1 Fog-Bound Pink Seam, 2 Mt. Rainier Dawn Alpenglow. Clear Winter: 1 Frosty Pink, 2 Deep Orange Cold Dawn. Dreamy: 1 Peach-Lilac, 2 Rose-Gold.
 value.SUNRISE_STYLE.0=Default
@@ -226,23 +219,15 @@ value.AFTERNOON_STYLE.0=Default
 value.AFTERNOON_STYLE.1=Style 1
 value.AFTERNOON_STYLE.2=Style 2
 
-option.SUNSET_STYLE=Sunset Style
-option.SUNSET_STYLE.comment=Mood for dusk (11000-13500), tailored to the active Look Style. Classic: 1 Rose Alpenglow, 2 Amber Golden Hour. PNW Moody: 1 Mt. Rainier Alpenglow, 2 Cascades Golden Hour. Clear Winter: 1 Alpine Alpenglow, 2 Winter Gold. Dreamy: 1 Cotton-Candy Alpenglow, 2 Honey Peach Golden Hour.
 value.SUNSET_STYLE.0=Default
 value.SUNSET_STYLE.1=Style 1
 value.SUNSET_STYLE.2=Style 2
 
-option.NIGHT_STYLE=Night Style
-option.NIGHT_STYLE.comment=Mood for night, tailored to the active Look Style. Classic: 1 Moonlit Mist, 2 Starry Clear. PNW Moody: 1 Blue Hour Forest Fog, 2 Dark Rainforest. Clear Winter: 1 Moonlit Snow Blue, 2 Arctic Starlight. Dreamy: 1 Lavender Mist Night, 2 Starry Violet Night.
 value.NIGHT_STYLE.0=Default
 value.NIGHT_STYLE.1=Style 1
 value.NIGHT_STYLE.2=Style 2
 
-option.DAY_INTENSITY=Daytime Mood Intensity
-option.DAY_INTENSITY.comment=Scales the strength of Morning, Midday, and Afternoon mood styles.
 
-option.SUNSET_INTENSITY=Sunrise / Sunset Intensity
-option.SUNSET_INTENSITY.comment=Scales the strength of Sunrise and Sunset sky glow and mood styles.
 
 screen.UNDERWATER=Underwater
 screen.UNDERWATER.comment=How it looks when you swim. These only cost anything while your head is under water.
@@ -255,8 +240,8 @@ option.UNDERWATER_CAUSTICS.comment=Rippling sunlight on the sea floor, rocks and
 option.UNDERWATER_WOBBLE=Underwater Wobble
 option.UNDERWATER_WOBBLE.comment=A gentle wobble of the view while you swim.
 
-screen.WINTER=Winter
-screen.WINTER.comment=Northern lights, light pillars, drifting snow and blizzards, frosty breath, frost at the edges of the screen, snow on the tops of blocks, glassy ice and glowing lava.
+screen.WINTER=Winter Details
+screen.WINTER.comment=Screen frost and breath strength, glassy ice and hot lava.
 option.AURORA=Northern Lights
 option.AURORA.comment=Slow green and violet curtains low in the northern sky on clear nights in snowy biomes. Gone in daylight, rain and mild biomes. Costs only on night sky pixels.
 option.AURORA_BRIGHTNESS=Northern Lights Brightness
@@ -285,6 +270,26 @@ option.LAVA_GLOW=Hot Lava
 option.LAVA_GLOW.comment=Lava glows hotter, pulses gently and its surface slowly flows.
 option.HEAT_SHIMMER=Heat Shimmer
 option.HEAT_SHIMMER.comment=The air wobbles above lava within about 40 blocks.
+
+# v1.8.5: menu screens and Light Rays
+screen.MOOD=Look & Mood
+screen.MOOD.comment=Colours, sunsets, nights and glow.
+screen.LIGHTING.comment=How bright the sun, shade, torches and dark rooms are, and the light rays.
+screen.WATER.comment=Lakes, sea, streams and waterfalls.
+screen.WEATHER=Weather & Sky
+screen.WEATHER.comment=Clouds, haze, snow, blizzards and the northern lights.
+screen.PERFORMANCE=Performance
+screen.PERFORMANCE.comment=The settings that cost the most. Turn these down first if the game is slow or the laptop gets hot.
+screen.ADVANCED=Advanced
+screen.ADVANCED.comment=Fine-tuning. Most people never need these.
+screen.LOOK.comment=Extra sliders for the PNW Moody and Dreamy looks.
+screen.LIGHTS_MORE=More Lighting
+screen.LIGHTS_MORE.comment=Flicker and twinkle strength, shadow softness and the sun's angle.
+screen.WATER_MORE=More Water
+screen.WATER_MORE.comment=Swell, ripples, waterfall speed and other water details.
+screen.ATMOSPHERE.comment=Sky brightness and how the far edge of the world fades out.
+screen.POST.comment=Texture depth and outline strength, and the colour grades.
+option.EXPOSURE.comment=How bright the whole picture is.
 option.LIGHT_RAYS=Light Rays
 option.LIGHT_RAYS.comment=Shafts of sun or moon light through windows and openings, in a soft dusty haze. Strongest indoors. Needs Shadows.
 option.LIGHT_RAYS_STRENGTH=Light Ray Strength
