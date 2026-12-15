@@ -5,6 +5,29 @@ vec3 getTorchLight(float blockLight) {
     return TORCH_COLOR * b * TORCH_BRIGHTNESS;
 }
 
+// Indoor Ambient: rooms, vaults and caves out of reach of the sky were near black (the block light curve above is steep:
+// light 3 gives 1% of full, so the walls a few blocks from a candle vanished). A soft floor of light, and a longer tail on
+// block light so a few candles or a torch reach the walls and corners; both fade out as sky light comes in (sky light 1
+// = under the open sky: outdoor nights are unchanged). Not part of the firelight flicker: it stands for light bounced
+// round the room. Shared by terrain (computeLighting) and water (composite's waterMinLight).
+// v1.8.5 r2 (Sid: dark rooms "still too dark"): the tail was linear and small (light 5 went from 0.05 to 0.08), the floor
+// 0.028, and it faded out with any sky light at all, so a room with a window or an open door got almost nothing at
+// night. Now the tail bulges in the middle of the range (it adds most at light 3-8, little right beside a light), the
+// floor is a little higher, and "enclosed" falls off with sky light squared, so a room a few blocks in from a window
+// counts as mostly indoors. At the default (1.5): an unlit wall ~0.05 (was 0.028), light 3 about 0.13 (was 0.04),
+// light 5 about 0.24 (was 0.11), light 10 about 0.74 (was 0.53); right beside a torch +10%.
+vec3 indoorLight(float skyLight, float blockLight) {
+#if defined NETHER || defined END
+    return vec3(0.0);
+#else
+    if (INDOOR_AMBIENT <= 0.0) return vec3(0.0);
+    float enclosed = clamp(1.0 - skyLight * skyLight * 1.07, 0.0, 1.0);   // (full sky light reaches only ~0.968 here)
+    float bl = blockLight;
+    float tail = bl * 0.10 + bl * bl * (1.0 - bl) * 0.9;
+    return (vec3(1.0, 0.98, 0.95) * 0.034 + TORCH_COLOR * tail * TORCH_BRIGHTNESS) * (enclosed * INDOOR_AMBIENT);
+#endif
+}
+
 #ifdef FIRELIGHT_FLICKER
 // Firelight: light from torches, lanterns, campfires and hearths flickers gently. A slow, smooth noise in time that
 // all fires share, plus a softer one that drifts across the room (about 6 blocks across), so a room breathes instead
@@ -105,19 +128,7 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
         torch *= twinkle;
     }
 #endif
-    vec3 minLight = vec3(0.005, 0.006, 0.008) + nightVision * vec3(0.25);
-#if !defined NETHER && !defined END
-    if (INDOOR_AMBIENT > 0.0) {
-        // Indoor Ambient: rooms, vaults and caves out of reach of the sky were near black (the block light curve above
-        // is steep: light 3 gives 1% of full, so the walls a few blocks from a candle vanished). A soft floor of light,
-        // and a gentle linear tail on block light so a few candles reach the walls; both fade out as sky light comes in
-        // (sky light 1 = under the open sky: outdoor nights are unchanged). Not part of the firelight flicker: it stands
-        // for light bounced round the room. At 1, an unlit cave wall shows at about 17/255 (was 6), a wall at light 3
-        // at about 26/255 (was 12); next to a light it adds under 5%.
-        float enclosed = 1.0 - skyLight;
-        minLight += (vec3(1.0, 0.98, 0.95) * 0.028 + TORCH_COLOR * lm.x * 0.10 * TORCH_BRIGHTNESS) * (enclosed * INDOOR_AMBIENT);
-    }
-#endif
+    vec3 minLight = vec3(0.005, 0.006, 0.008) + nightVision * vec3(0.25) + indoorLight(skyLight, lm.x);
 
 #ifdef FIRELIGHT_FLICKER
     vec3 lit = albedo * (direct + skyAmbient + minLight);
