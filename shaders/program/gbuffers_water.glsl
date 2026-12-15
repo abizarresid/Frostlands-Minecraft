@@ -186,27 +186,45 @@ float waterfallFoam(vec3 wp, vec3 gN, float dist) {
     return 0.35 + 0.65 * smoothstep(0.30, 0.80, streak);
 }
 
+// Value noise and its gradient from the same four hashes (the gradient costs a few multiplies, not more noise).
+// x: value (equal to valueNoise(p)), yz: d/dp.
+vec3 valueNoiseD(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    vec2 du = 6.0 * f * (1.0 - f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    float k1 = b - a, k2 = c - a, k4 = a - b - c + d;
+    return vec3(a + k1 * u.x + k2 * u.y + k4 * u.x * u.y, du * vec2(k1 + k4 * u.y, k2 + k4 * u.x));
+}
+
 #ifdef WATERFALL_SHEET
 // Waterfall Sheet: the fall drawn as one sheet of water running down the face, in place of Minecraft's texture (which
-// repeats block by block, so a fall read as a stack of blocks). The pattern is worked out from the world position in 3D
-// with the part along the flow taken out, so it runs on unbroken across block seams and round the corners of a falling
-// column. F: the way the water runs (straight down a fall, down the slope where it spills over a lip), A: across it.
-// x: white water (0.35..1, like waterfallFoam), y: how steeply the ropes of water rise and fall across the flow (for the
-// normal), z: fine detail for the sheet's colour.
-vec3 waterfallSheet(vec3 wp, vec3 F, vec3 A, float dist) {
+// repeats block by block, so a fall read as a stack of blocks). F: the way the water runs (straight down a fall, down the
+// slope where it spills over a lip). The pattern lives in 2D: u across the flow (x + z, which runs on unbroken round
+// the corners of a falling column) and v along it, scrolling with time.
+// v1.8.5 (Sid: "looks really fake", a pale glass pillar): the old 3D noise averaged 8 hashes, so it sat in a narrow grey
+// band, and a 0.35 floor kept every pixel at least a third white: one milky stretched texture. Now ropes of white water
+// with clear dark water between them, snaking a little (a slow sideways warp), and the slope of the ropes both across
+// and along the fall for the normal. 3 value noises (12 hashes) instead of 3 3D noises (24).
+// x: white water 0..1, y: slope across the flow, z: slope along it, w: fine detail (0..1)
+vec4 waterfallSheet(vec3 wp, vec3 F, float dist) {
     float tm = mod(frameTimeCounter, 3600.0);
-    float along = dot(wp, F) - tm * WATERFALL_SPEED;              // features run down the face as time goes on
-    vec3 q = wp - F * dot(wp, F);
-    vec3 p = q * 2.2 + F * along * 0.40;
-    float big = valueNoise3D(p);                                   // long ropes of white water
-    float near = smoothstep(96.0, 32.0, dist);                     // the fine streaks shimmer far away: fade them
-    float ropes = 0.0, fine = 0.5;
-    if (near > 0.0) {
-        ropes = (valueNoise3D(p + A * 0.13) - big) / 0.13 * smoothstep(64.0, 16.0, dist);
-        fine = valueNoise3D(q * 6.0 + F * (along * 0.9 - tm * 2.5) + 17.0);
-    }
-    float streak = mix(big, big * 0.6 + fine * 0.4, near);
-    return vec3(0.35 + 0.65 * smoothstep(0.30, 0.80, streak), ropes, fine);
+    float along = dot(wp, F);
+    float u = dot(wp - F * along, vec3(1.0, 0.0, 1.0));
+    float v = along - tm * WATERFALL_SPEED;                         // features run down the face as time goes on
+    float near = smoothstep(96.0, 32.0, dist);                      // the fine streaks shimmer far away: fade them
+    float warp = (valueNoise(vec2(u * 0.9, v * 0.22)) - 0.5) * 0.75;
+    vec3 big = valueNoiseD(vec2((u + warp) * 2.0, v * 0.45));       // long ropes of white water
+    float fine = 0.5;
+    if (near > 0.0) fine = valueNoise(vec2((u - warp * 0.5) * 5.0 + 13.7, v * 1.3 - tm * 2.2));
+    float field = mix(big.x, big.x * 0.6 + fine * 0.4, near);
+    float white = 0.12 + 0.88 * smoothstep(0.36, 0.76, field);
+    vec2 slope = big.yz * smoothstep(64.0, 16.0, dist);
+    return vec4(white, slope, fine);
 }
 #endif
 
@@ -223,8 +241,9 @@ float waterfallSplash(vec3 wp, float imp, float tm, float dist) {
     float lace = smoothstep(0.55, 0.85, valueNoise(wp.xz * 4.3 + vec2(-tm * 0.5, tm * 0.8)) * 0.6 + churn * 0.5);
     f = max(f, lace * smoothstep(0.0, 0.6, imp) * 0.55);
     if (dist < 24.0) {
-        float fizz = step(0.82, hash12(floor(wp.xz * 12.0) + floor(tm * 12.0) * vec2(7.13, 3.71)));
-        f += fizz * 0.3 * smoothstep(0.3, 0.9, imp) * smoothstep(24.0, 12.0, dist);
+        // fine froth (v1.8.5: was 1/12-block white squares strobing at 12 Hz, which read as glitter)
+        float froth = smoothstep(0.62, 0.88, valueNoise(wp.xz * 8.5 + vec2(tm * 2.2, -tm * 1.8)));
+        f += froth * 0.3 * smoothstep(0.3, 0.9, imp) * smoothstep(24.0, 10.0, dist);
     }
     return clamp(f * WATERFALL_SPLASH, 0.0, 1.0);
 }
@@ -291,7 +310,6 @@ void main() {
         float det = dPx.x * dPy.y - dPx.y * dPy.x;
         vec2 impGrad = abs(det) > 1e-12 ? vec2(dPy.y * dI.x - dPx.y * dI.y, dPx.x * dI.y - dPy.x * dI.x) / det : vec2(0.0);
     #ifdef WATER_STREAMS
-        float edgeFw = fwidth(wfSig.y);   // > 0 all over a short side face (a drop), 0 on a full-height falling column
         // which way the water runs, read from Minecraft's own flowing texture: it turns the texture on each block so that
         // its v axis points along the flow (Sodium does the same). Unlike the slope of each triangle this is the same over
         // the whole block and steady from block to block, so the streaks don't break along the folds.
@@ -374,17 +392,11 @@ void main() {
     #ifdef WATER_STREAMS
         float fl = length(flowV);
         vec2 D = fl > 1e-6 ? flowV / fl : (length(gN.xz) > 1e-3 ? normalize(gN.xz) : vec2(0.0, 1.0));
-        // the short side face where a stream drops down a step (its top edge below the full block, and not the edge of
-        // still water seen through glass or ice, which sits at 0.888)
-        bool dropFace = false;
-        if (!isTop && abs(wn.y) < 0.5 && (wfSig.y > 1e-3 || edgeFw > 1e-5)) {
-            float eh = wfSig.y > 1e-3 ? wfSig.z / wfSig.y : 0.0;
-            dropFace = !(wfSig.y > 1e-3 && abs(eh - 0.8879) < 0.004);
-        }
-        bool topMask = isTop || dropFace;
-    #else
-        bool topMask = isTop;
     #endif
+        // (v1.8.5: the short drop at a step in a stream is a falling sheet again, not drawn as part of the surface: as
+        //  surface it got a streak pattern that ignored height (vertical barcode stripes), and Water Joins and the foot
+        //  splash both skipped it, so every step was a pale glass band with hard top and bottom edges)
+        bool topMask = isTop;
 
         if (isTop) {
             // invisible here; composite draws the surface
@@ -430,28 +442,6 @@ void main() {
             if (WATERFALL_FOAM > 0.0 && rapids > 0.0)
                 outFoam.r = max(outFoam.r, waterfallFoam(wpS, gN, dist) * WATERFALL_FOAM * rapids * 0.7);
         #endif
-    #ifdef WATER_STREAMS
-        } else if (dropFace) {
-            // Flowing Streams: the short drop at a step, drawn by composite as part of the stream (it was a pale sheet
-            // with hard edges top and bottom, so every step read as a box). Shaded as the stream bending over the step:
-            // the normal is flat (like the water above and below) at both edges and leans downstream in between.
-            outColor = vec4(0.0);
-            float t = clamp(wfSig.y, 0.0, 1.0);                         // 0 at the foot of the drop, 1 at its top edge
-            vec3 outN = mat3(gbufferModelViewInverse) * viewNormal;    // out of the water, the way it pours
-            vec2 Dd = length(outN.xz) > 1e-3 ? normalize(outN.xz) : D;
-            float lean = sin(3.14159 * t);
-            vec3 nP = vec3(Dd.x * 1.3 * lean, 1.0, Dd.y * 1.3 * lean);
-            // white water: none at the lip (like the water running into it), churning up toward the foot where it lands
-            // (like the landing below), the line wavering across the step
-            float edgeH = wfSig.y > 1e-3 ? wfSig.z / wfSig.y : 0.3;
-            float rough = (1.0 - t) * 1.35 + (valueNoise(wpS.xz * 2.3 + vec2(0.0, tmS * 0.8)) - 0.5) * 0.7 - 0.15;
-            float turb = clamp(rough, 0.0, 1.0) * smoothstep(0.03, 0.25, edgeH);
-            vec4 st = streamWater(wpS, Dd, turb, dist);
-            vec3 nW = normalize(nP + vec3(st.x, 0.0, st.z) / max(st.y, 0.1));
-            n = mat3(gbufferModelView) * nW;
-            outFoam.r = st.w;
-            streamW = 1.0;
-    #endif
         } else {
             // waterfalls, water spilling over a lip, and the sides of flowing water: a sheet of water with white water
             // streaming down it (composite lights the white water like snow, from outFoam.r)
@@ -469,7 +459,8 @@ void main() {
             vec3 F = vec3(0.0, -1.0, 0.0) + gNf * gNf.y;
             F = dot(F, F) > 1e-6 ? normalize(F) : vec3(0.0, -1.0, 0.0);
             vec3 A = normalize(cross(F, gNf));
-            vec3 sh = waterfallSheet(wpS, F, A, dist);
+            // (the edge of a still pond seen through glass is no fall: no ropes there, and no noise worked out)
+            vec4 sh = stillSide ? vec4(0.0, 0.0, 0.0, 0.5) : waterfallSheet(wpS, F, dist);
             vec3 nW = gNf;
             float clear = 0.0;   // the water is glassy where it first pours over the lip, and turns white as it falls
             if (sloped) {
@@ -488,7 +479,9 @@ void main() {
                 clear = edgeW * 0.5;
             #endif
             }
-            nW = normalize(nW + A * (sh.y * 0.12));   // ropes of water
+            // ropes of water: the sheet rises and falls across the flow and ripples along it (v1.8.5: was across only,
+            // and a third as strong, so a fall shaded like fluted glass)
+            nW = normalize(nW + A * (sh.y * 0.30) - F * (sh.z * 0.15));
             white = stillSide ? 0.0 : sh.x * WATERFALL_FOAM * (1.0 - clear) * (sloped ? 1.2 : 1.0);   // spills are churned
         #ifdef WATER_STREAMS
             // a short drop (a step in a stream, under a block high): churned white water
@@ -498,9 +491,13 @@ void main() {
             float wc = clamp(white, 0.0, 1.0);
             vec3 L = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
             light += getDirectLightColor() * (0.08 + 0.22 * max(dot(nW, L), 0.0)) * lmcoord.y * lmcoord.y;
-            float detail = 0.80 + 0.35 * (sh.z - 0.5);
+            float detail = 0.80 + 0.35 * (sh.w - 0.5);
+            // composite draws the sheet (body, reflection, white water lit like snow, in shadow where the shadow map
+            // says so). Only a faint fallback colour goes in here, for where composite can't see the water: behind glass
+            // or ice (they overwrite the water's data) and from under water. v1.8.5: it was 38-70% opaque milky blue,
+            // which composite then took as the background and shaded again (the pale glass-pillar look).
             outColor = vec4(mix(vec3(0.20, 0.42, 0.45), vec3(0.55, 0.68, 0.70), wc) * detail * light * 1.5,
-                            stillSide ? 0.30 : 0.38 + 0.32 * wc);
+                            stillSide ? 0.22 : 0.14 + 0.24 * wc);
             n = mat3(gbufferModelView) * nW;
         #else
             // (v1.8.3) Minecraft's own texture, block by block

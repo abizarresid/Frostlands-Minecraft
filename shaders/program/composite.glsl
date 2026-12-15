@@ -768,6 +768,15 @@ void main() {
     #endif
         color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r, stream);
     }
+#ifdef WATERFALL_SHEET
+    else if (isWater && isEyeInWater == 1 && data.a <= 0.5 && extra.r > 0.0) {
+        // a fall seen from under the water: its white water, softly (v1.8.5: falls only leave a faint colour in the
+        // gbuffer now, and nothing else shaded them from below)
+        float skyUW = clamp((data.a - 0.15) / 0.3, 0.0, 1.0);
+        vec3 foamUW = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyUW * skyUW + getTorchLight(data.b) * 0.3 + 0.005);
+        color = mix(color, foamUW, clamp(extra.r, 0.0, 1.0) * 0.6);
+    }
+#endif
 
 #ifdef WATER_HOLE_DEBUG
     // a surface under the sea level, seen from above it, with no water drawn over it = a hole in the water
