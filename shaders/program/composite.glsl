@@ -322,12 +322,19 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 // stops there when the tap can't matter (off the water, with no stream bank to look for); surface-beside-surface taps
 // (most of a stream) take colortex2 only, with no depth; only taps across an edge or onto the bank read depth. Taps
 // only within JOIN_RANGE (Fast 48 blocks, Smooth 64, eased out over the last fifth).
+// screenToView for a plain perspective projection, in a handful of ops instead of a mat4 multiply and divide. Exact
+// without off-centre terms; if the projection carries view bobbing it is slightly off, so the Water Joins loop works
+// out the centre pixel with it too, and only distances between nearby points are compared (the errors cancel).
+vec3 tapView(vec2 uv, float depth) {
+    float z = -gbufferProjection[3][2] / (depth * 2.0 - 1.0 + gbufferProjection[2][2]);
+    return vec3((uv * 2.0 - 1.0) * (-z) / vec2(gbufferProjection[0][0], gbufferProjection[1][1]), z);
+}
 #if WATER_JOINS == 1
     #define JOIN_RANGE 48.0
 #else
     #define JOIN_RANGE 64.0
 #endif
-void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, inout float stream) {
+void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float depth0, float dist, inout float stream) {
     bool top = data.a > 0.5;
     vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
     float noise = ign(gl_FragCoord.xy);
@@ -358,6 +365,7 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, ino
     #endif
     vec3 n = decodeNormal(data.rg);
     vec2 px = 1.0 / vec2(viewWidth, viewHeight);
+    vec3 vC = tapView(texcoord, depth0);   // this pixel, unprojected the same way as the taps
     float ppb = gbufferProjection[1][1] * 0.5 * viewHeight / max(-viewPos.z, 0.05);   // pixels per block here
     float r = clamp(0.32 * ppb, 1.5, 28.0);
     #ifdef WATER_STREAMS
@@ -367,11 +375,16 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, ino
     #endif
     vec3 nSum = vec3(0.0);
     float wSum = 0.0, fMax = 0.0, bank = 0.0, sSum = stream, sN = 1.0;
+    // turned a little from pixel to pixel (a full turn of noise left a screen-door stipple along the edges); one sin/cos
+    // for the first tap, then each next tap is the last one turned by a fixed step
+    float a0 = (0.5 + (noise - 0.5) * 0.35) * (6.2831853 / float(TAPS));
+    vec2 dir = vec2(cos(a0), sin(a0));
+    const float STEP_A = 6.2831853 / float(TAPS);
+    const mat2 TURN = mat2(cos(STEP_A), sin(STEP_A), -sin(STEP_A), cos(STEP_A));
     for (int i = 0; i < TAPS; i++) {
-        // turned a little from pixel to pixel (a full turn of noise left a screen-door stipple along the edges)
-        float a = (float(i) + 0.5 + (noise - 0.5) * 0.35) * (6.2831853 / float(TAPS));
+        if (i > 0) dir = TURN * dir;
         float ri = (TAPS == 8 && (i & 1) == 1) ? r * 0.55 : r;
-        vec2 uv = texcoord + vec2(cos(a), sin(a)) * ri * px;
+        vec2 uv = texcoord + dir * ri * px;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
         vec4 d = textureLod(colortex1, uv, 0.0);
         bool isW = d.a > 0.1;
@@ -389,7 +402,7 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, ino
     #else
         if (top && d.a > 0.5) continue;                                                // surface beside surface: never blended
     #endif
-        float td = distance(screenToView(uv, textureLod(depthtex0, uv, 0.0).r), viewPos);
+        float td = distance(tapView(uv, textureLod(depthtex0, uv, 0.0).r), vC);
         if (!isW) {                                                                    // not water
             if (td < 0.7) bank += 1.0;                                                 // the bank, right beside it
             continue;
@@ -739,7 +752,7 @@ void main() {
     }
 #endif
 
-    vec4 extra = texture(colortex2, texcoord);
+    vec4 extra = isWater ? texture(colortex2, texcoord) : vec4(0.0);   // (v1.8.5: only water reads it)
     bool fromBelow = data.a > 0.5 && isEyeInWater == 1 && !farLand;   // the wave mod moves isEyeInWater with the waves
     if (isWater && fromBelow && isEyeInWater != 2) {
         color = renderUnderside(color, data, viewDir);
@@ -749,9 +762,9 @@ void main() {
         if (extra.a > 0.5 && data.a > 0.5) stream = clamp((extra.a - 0.51) / 0.49, 0.0, 1.0);
     #endif
     #if WATER_JOINS > 0
-        if (extra.a > 0.5 && dist < 64.0) waterJoins(data, extra.r, viewPos, dist, stream);
+        if (extra.a > 0.5 && dist < 64.0) waterJoins(data, extra.r, viewPos, depth0, dist, stream);
     #else
-        if (extra.a > 0.5 && dist < 64.0 && WATERFALL_SPLASH > 0.0 && data.a <= 0.5) waterJoins(data, extra.r, viewPos, dist, stream);
+        if (extra.a > 0.5 && dist < 64.0 && WATERFALL_SPLASH > 0.0 && data.a <= 0.5) waterJoins(data, extra.r, viewPos, depth0, dist, stream);
     #endif
         color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r, stream);
     }

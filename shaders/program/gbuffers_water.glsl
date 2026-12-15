@@ -26,7 +26,10 @@ out vec3 playerPos;
 out vec3 viewNormal;
 flat out int blockId;
 out vec3 rwRest;             // the water surface point before the waves move it
-out vec4 rwV0, rwV1, rwV2, rwV3;   // local wave parameters for the fragment stage (rw_pack)
+#if WAVE_QUALITY == 1
+out vec4 rwV0, rwV1, rwV3;   // local wave parameters for the fragment stage (rw_pack; Full quality only, v1.8.5)
+#endif
+out vec4 rwV2;               // Full: wave parameters; Fast: x marks "the mod's waves are here"
 out vec3 rwNormal;           // Fast quality: the wave normal worked out at this block corner
 out float rwFoam;            // Fast quality: foam at this block corner
 out vec4 wfSig;              // what this corner tells us about falling water, from its height in the block (see below)
@@ -42,7 +45,10 @@ void main() {
     playerPos = (gbufferModelViewInverse * viewPos).xyz;
 
     rwRest = playerPos;
-    rwV0 = vec4(0.0); rwV1 = vec4(0.0); rwV2 = vec4(0.0); rwV3 = vec4(0.0);
+#if WAVE_QUALITY == 1
+    rwV0 = vec4(0.0); rwV1 = vec4(0.0); rwV3 = vec4(0.0);
+#endif
+    rwV2 = vec4(0.0);
 
     // Falling water, read from where this corner sits in its block (before any waves move it). Minecraft puts the top
     // corners of still water at 0.888 of the block, of flowing water lower, and lifts a corner to the full block
@@ -148,7 +154,10 @@ in vec3 playerPos;
 in vec3 viewNormal;
 flat in int blockId;
 in vec3 rwRest;
-in vec4 rwV0, rwV1, rwV2, rwV3;
+#if WAVE_QUALITY == 1
+in vec4 rwV0, rwV1, rwV3;
+#endif
+in vec4 rwV2;
 in vec3 rwNormal;
 in float rwFoam;
 in vec4 wfSig;
@@ -271,22 +280,24 @@ void main() {
     // tilted mirror panels (the trapezoids) at the lip and the foot of every waterfall
     vec3 gN = cross(dFdx(rwRest), dFdy(rwRest));
     gN = dot(gN, gN) > 1e-14 ? normalize(gN) : vec3(0.0, 1.0, 0.0);
-    // which way leads toward the falling column on the water around it (also before branching): the slope of wfSig.x
-    // across the surface, from its screen-space change and the surface's own
-    vec2 dI = vec2(dFdx(wfSig.x), dFdy(wfSig.x));
-    vec2 dPx = dFdx(rwRest.xz), dPy = dFdy(rwRest.xz);
-    float det = dPx.x * dPy.y - dPx.y * dPy.x;
-    vec2 impGrad = abs(det) > 1e-12 ? vec2(dPy.y * dI.x - dPx.y * dI.y, dPx.x * dI.y - dPy.x * dI.x) / det : vec2(0.0);
-#ifdef WATER_STREAMS
-    float edgeFw = fwidth(wfSig.y);   // > 0 all over a short side face (a drop), 0 on a full-height falling column
-    // which way the water runs, read from Minecraft's own flowing texture: it turns the texture on each block so that
-    // its v axis points along the flow (Sodium does the same). Unlike the slope of each triangle this is the same over
-    // the whole block and steady from block to block, so the streaks don't break along the folds.
-    vec2 dUx = dFdx(texcoord), dUy = dFdy(texcoord);
-    vec2 flowV = abs(det) > 1e-12 ? vec2(dPy.y * dUx.y - dPx.y * dUy.y, dPx.x * dUy.y - dPy.x * dUx.y) / det : vec2(0.0);
-#endif
 
     if (blockId == ID_WATER) {
+        // (v1.8.5: these derivatives moved inside the water branch, so glass and ice don't pay for them; blockId is flat
+        //  per triangle, so a pixel quad never straddles the branch)
+        // which way leads toward the falling column on the water around it: the slope of wfSig.x across the surface,
+        // from its screen-space change and the surface's own
+        vec2 dI = vec2(dFdx(wfSig.x), dFdy(wfSig.x));
+        vec2 dPx = dFdx(rwRest.xz), dPy = dFdy(rwRest.xz);
+        float det = dPx.x * dPy.y - dPx.y * dPy.x;
+        vec2 impGrad = abs(det) > 1e-12 ? vec2(dPy.y * dI.x - dPx.y * dI.y, dPx.x * dI.y - dPy.x * dI.x) / det : vec2(0.0);
+    #ifdef WATER_STREAMS
+        float edgeFw = fwidth(wfSig.y);   // > 0 all over a short side face (a drop), 0 on a full-height falling column
+        // which way the water runs, read from Minecraft's own flowing texture: it turns the texture on each block so that
+        // its v axis points along the flow (Sodium does the same). Unlike the slope of each triangle this is the same over
+        // the whole block and steady from block to block, so the streaks don't break along the folds.
+        vec2 dUx = dFdx(texcoord), dUy = dFdy(texcoord);
+        vec2 flowV = abs(det) > 1e-12 ? vec2(dPy.y * dUx.y - dPx.y * dUy.y, dPx.x * dUy.y - dPy.x * dUx.y) / det : vec2(0.0);
+    #endif
         vec3 wn = mat3(gbufferModelViewInverse) * n;
         // a top face that really slopes (water pouring over an edge, or spreading at the foot of a fall)
         // is drawn as falling water, not as lake surface; gently sloped river currents stay surface
