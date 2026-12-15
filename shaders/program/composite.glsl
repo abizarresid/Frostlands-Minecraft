@@ -197,6 +197,17 @@ float sunGlint(vec3 n, vec3 V, vec3 L, float roughness, float maxGlint) {
     return min(D * F * NdotL * 0.25, maxGlint);
 }
 
+// The least light white water and streams get: the same floor terrain gets (lib/lighting.glsl), Indoor Ambient included.
+// v1.8.5: it was a flat +0.01, twice terrain's floor outdoors and 6x the light on cave walls, so foam and cave streams
+// glowed in the dark.
+vec3 waterMinLight(float skyLight) {
+    vec3 m = vec3(0.005, 0.006, 0.008) + nightVision * vec3(0.25);
+#if !defined NETHER && !defined END
+    m += vec3(1.0, 0.98, 0.95) * 0.028 * INDOOR_AMBIENT * (1.0 - skyLight);
+#endif
+    return m;
+}
+
 // stream: 0..1, how much this pixel is a running stream (Flowing Streams; 0 on still water and on falling sheets)
 vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir, float dist, float foam, float stream) {
     bool top = data.a > 0.5;
@@ -258,7 +269,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // a running stream is stirred up and full of bubbles: it scatters light, so the bed shows through softly, and it
         // turns a clearer green where it runs gently (white water, from gbuffers_water, takes over where it's rough)
         vec3 streamCol = vec3(0.075, 0.19, 0.16) *
-            (getAmbientColor() * skyLight * skyLight * 1.7 + sunCol * surfShadow * 0.30 + getTorchLight(blockLight) * 0.3 + 0.01);
+            (getAmbientColor() * skyLight * skyLight * 1.7 + sunCol * surfShadow * 0.30 + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
         float murk = stream * (0.55 + 0.25 * foam) * clamp(waterDepth * 2.0, 0.0, 1.0);
         body = mix(body, streamCol, murk);
     }
@@ -313,7 +324,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // the ropes of water show in it (surfaces keep the flat v1.8.3 lighting)
         if (!top) foamSun *= 0.8 + 0.6 * max(dot(wn, normalize(mat3(gbufferModelViewInverse) * shadowLightPosition)), 0.0);
     #endif
-        vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * foamSun + getTorchLight(blockLight) * 0.3 + 0.01);
+        vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * foamSun + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
         result = mix(result, foamCol, foam * 0.85);
     }
 #ifdef WATERFALL_SHEET
@@ -795,7 +806,7 @@ void main() {
         // a fall seen from under the water: its white water, softly (v1.8.5: falls only leave a faint colour in the
         // gbuffer now, and nothing else shaded them from below)
         float skyUW = clamp((data.a - 0.15) / 0.3, 0.0, 1.0);
-        vec3 foamUW = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyUW * skyUW + getTorchLight(data.b) * 0.3 + 0.005);
+        vec3 foamUW = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyUW * skyUW + getTorchLight(data.b) * 0.3 + waterMinLight(skyUW));
         color = mix(color, foamUW, clamp(extra.r, 0.0, 1.0) * 0.6);
     }
 #endif
