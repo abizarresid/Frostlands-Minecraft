@@ -291,6 +291,9 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     fresnel *= 1.0 - 0.55 * stream;   // nor does a running stream mirror the sky like a pond
 #endif
     vec3 result = mix(body, reflection, fresnel);
+#ifdef WATERFALL_SHEET
+    vec3 behind = refracted;   // the scene behind a falling sheet (for its soft edges, below)
+#endif
     result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), 0.16 + 0.16 * stream) * (1.0 - foam);
     // whitecaps, breaking surf and waterfalls: white water, lit like snow
     if (foam > 0.0) {
@@ -304,6 +307,14 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * foamSun + getTorchLight(blockLight) * 0.3 + 0.01);
         result = mix(result, foamCol, foam * 0.85);
     }
+#ifdef WATERFALL_SHEET
+    if (!top) {
+        // a falling sheet seen edge-on thins out into what's behind it (v1.8.5: its sides were razor-straight voxel
+        // edges); white water stays more solid
+        float edgeSoft = smoothstep(0.0, 0.35, cosTheta);
+        result = mix(behind, result, mix(edgeSoft, 1.0, clamp(foam, 0.0, 1.0) * 0.6));
+    }
+#endif
     return result;
 }
 
@@ -340,20 +351,34 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float depth0, f
     float noise = ign(gl_FragCoord.xy);
 
     if (!top && WATERFALL_SPLASH > 0.0) {
-        float above = 9.0;   // how high this point of the falling sheet is above the water surface below it
-        for (int i = 0; i < 2; i++) {
-            vec3 q = pW - vec3(0.0, i == 0 ? 0.5 : 1.3, 0.0);
+        // v1.8.5: the fall's landing is found on solid ground too (a ledge, the rocks at the foot), not only on water,
+        // with three probes 0.3, 0.75 and 1.45 blocks below this point (two before, which overshot narrow pools)
+        vec3 sN = mat3(gbufferModelViewInverse) * decodeNormal(data.rg);
+        sN = normalize(vec3(sN.x, 0.0, sN.z) + vec3(1e-4, 0.0, 0.0));   // out of the sheet, level
+        float above = 9.0;   // how high this point of the falling sheet is above what it lands on
+        for (int i = 0; i < 3; i++) {
+            vec3 q = pW - vec3(0.0, i == 0 ? 0.3 : (i == 1 ? 0.75 : 1.45), 0.0);
             vec3 sq = viewToScreen((gbufferModelView * vec4(q, 1.0)).xyz);
             if (sq.x < 0.0 || sq.x > 1.0 || sq.y < 0.0 || sq.y > 1.0) continue;
-            if (textureLod(colortex1, sq.xy, 0.0).a <= 0.5) continue;   // no water surface there
-            vec3 h = (gbufferModelViewInverse * vec4(screenToView(sq.xy, textureLod(depthtex0, sq.xy, 0.0).r), 1.0)).xyz;
+            float da = textureLod(colortex1, sq.xy, 0.0).a;
+            if (da > 0.1 && da <= 0.5) continue;                 // still the falling sheet
+            float sd = textureLod(depthtex0, sq.xy, 0.0).r;
+            if (sd >= 1.0) continue;
+            vec3 h = (gbufferModelViewInverse * vec4(screenToView(sq.xy, sd), 1.0)).xyz;
+            // solid ground counts only in front of the sheet or under it, not the cliff behind the fall
+            if (da <= 0.1 && dot(h - pW, sN) < -0.3) continue;
             float dy = pW.y - h.y;
-            if (dy > -0.1 && dy < 1.8 && length(h.xz - pW.xz) < 3.0) above = min(above, max(dy, 0.0));
+            if (dy > -0.15 && dy < 2.0 && length(h.xz - pW.xz) < 2.5) above = min(above, max(dy, 0.0));
         }
-        // solid white just above the water, rising higher up the ropes of white water already streaming down the
-        // sheet (foam), so the white climbs the fall in uneven tongues instead of stopping at a straight line
-        float foot = 1.0 - smoothstep(0.0, 0.6 + 0.9 * foam, above);
-        foam = max(foam, clamp(foot * (1.0 + 0.3 * noise) * WATERFALL_SPLASH, 0.0, 1.0));
+        // solid white just above the landing, rising higher up the ropes of white water already streaming down the
+        // sheet (foam) and in uneven tongues (plume), then a thinner veil of spray up to ~2 blocks: the fall dissolves
+        // into its splash instead of stopping at a straight line
+        vec3 wpF = pW + cameraPosition;
+        float tmF = mod(frameTimeCounter, 3600.0);
+        float plume = valueNoise(vec2((wpF.x + wpF.z) * 2.2, wpF.y * 1.4 - tmF * 2.5));
+        float foot = 1.0 - smoothstep(0.0, 0.6 + 0.6 * foam + 0.5 * plume, above);
+        float spray = (1.0 - smoothstep(0.3, 2.0, above)) * (0.25 + 0.35 * plume);
+        foam = max(foam, clamp(max(foot * (1.0 + 0.3 * noise), spray) * WATERFALL_SPLASH, 0.0, 1.0));
     }
 
 #if WATER_JOINS > 0
