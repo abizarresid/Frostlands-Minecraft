@@ -93,6 +93,18 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     }
 #endif
     vec3 minLight = vec3(0.005, 0.006, 0.008) + nightVision * vec3(0.25);
+#if !defined NETHER && !defined END
+    if (INDOOR_AMBIENT > 0.0) {
+        // Indoor Ambient: rooms, vaults and caves out of reach of the sky were near black (the block light curve above
+        // is steep: light 3 gives 1% of full, so the walls a few blocks from a candle vanished). A soft floor of light,
+        // and a gentle linear tail on block light so a few candles reach the walls; both fade out as sky light comes in
+        // (sky light 1 = under the open sky: outdoor nights are unchanged). Not part of the firelight flicker: it stands
+        // for light bounced round the room. At 1, an unlit cave wall shows at about 17/255 (was 6), a wall at light 3
+        // at about 26/255 (was 12); next to a light it adds under 5%.
+        float enclosed = 1.0 - skyLight;
+        minLight += (vec3(1.0, 0.98, 0.95) * 0.028 + TORCH_COLOR * lm.x * 0.10 * TORCH_BRIGHTNESS) * (enclosed * INDOOR_AMBIENT);
+    }
+#endif
 
 #ifdef FIRELIGHT_FLICKER
     vec3 lit = albedo * (direct + skyAmbient + minLight);

@@ -5,6 +5,8 @@ screen.POST=Camera & Colour
 
 option.SUN_BRIGHTNESS=Sunlight Brightness
 option.AMBIENT_BRIGHTNESS=Shadow Brightness
+option.INDOOR_AMBIENT=Indoor Ambient
+option.INDOOR_AMBIENT.comment=A soft floor of light in rooms, vaults and caves, out of reach of the sky: a dim room stays dim but you can see its walls, and a few candles light more than the blocks right beside them. Outdoors (under the open sky) nothing changes, so nights stay dark. 0 turns it off (the old pitch-black rooms); 1 is about as bright as an unlit cave in vanilla Minecraft.
 option.TORCH_BRIGHTNESS=Torch Brightness
 option.FIRELIGHT_FLICKER=Firelight Flicker
 option.FIRELIGHT_FLICKER.comment=Light from torches, lanterns, campfires and hearths flickers gently, and warms the colours it falls on a little. Any block light flickers, so glowstone and lamps do too, softly (with Twinkling Lights on, those lights' own faces twinkle instead).
