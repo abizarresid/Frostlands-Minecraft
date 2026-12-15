@@ -208,25 +208,33 @@ vec3 valueNoiseD(vec2 p) {
 // repeats block by block, so a fall read as a stack of blocks). F: the way the water runs (straight down a fall, down the
 // slope where it spills over a lip). The pattern lives in 2D: u across the flow (x + z, which runs on unbroken round
 // the corners of a falling column) and v along it, scrolling with time.
-// v1.8.5 (Sid: "looks really fake", a pale glass pillar): the old 3D noise averaged 8 hashes, so it sat in a narrow grey
-// band, and a 0.35 floor kept every pixel at least a third white: one milky stretched texture. Now ropes of white water
-// with clear dark water between them, snaking a little (a slow sideways warp), and the slope of the ropes both across
-// and along the fall for the normal. 3 value noises (12 hashes) instead of 3 3D noises (24).
-// x: white water 0..1, y: slope across the flow, z: slope along it, w: fine detail (0..1)
+// v1.8.5 r2 (Sid: "still looks really cheap", a scrolling blue strip): the ropes were blobs (stretched only 4:1, then
+// warped), all moving at one speed. Real falling water is long thin strands, the fine ones falling faster than the broad
+// body. Now: broad ropes stretched ~26:1 at the fall's speed, and thin strands (ridged noise: bright lines along the
+// middle of each noise ridge) ~1/8 block wide and ~5 long, falling 1.6x faster, snaking a little. Still 3 value noises.
+// How much of this turns white is decided in composite, which can see how far the water has fallen (it's glassy over
+// the lip and whiter the further it drops) and where its edges are; this writes the raw strand field for that.
+// x: white water at a typical point of the fall (fallback for where composite can't see the sheet), y: slope across the
+// flow, z: slope along it, w: the strand field (0..1, white where high)
 vec4 waterfallSheet(vec3 wp, vec3 F, float dist) {
     float tm = mod(frameTimeCounter, 3600.0);
     float along = dot(wp, F);
     float u = dot(wp - F * along, vec3(1.0, 0.0, 1.0));
-    float v = along - tm * WATERFALL_SPEED;                         // features run down the face as time goes on
-    float near = smoothstep(96.0, 32.0, dist);                      // the fine streaks shimmer far away: fade them
-    float warp = (valueNoise(vec2(u * 0.9, v * 0.22)) - 0.5) * 0.75;
-    vec3 big = valueNoiseD(vec2((u + warp) * 2.0, v * 0.45));       // long ropes of white water
-    float fine = 0.5;
-    if (near > 0.0) fine = valueNoise(vec2((u - warp * 0.5) * 5.0 + 13.7, v * 1.3 - tm * 2.2));
-    float field = mix(big.x, big.x * 0.6 + fine * 0.4, near);
-    float white = 0.12 + 0.88 * smoothstep(0.36, 0.76, field);
-    vec2 slope = big.yz * smoothstep(64.0, 16.0, dist);
-    return vec4(white, slope, fine);
+    float v1 = along - tm * WATERFALL_SPEED;                        // the body of the fall
+    float v2 = along - tm * WATERFALL_SPEED * 1.6;                  // thin strands, falling faster
+    float near = smoothstep(96.0, 28.0, dist);                      // the thin strands shimmer far away: fade them
+    float warp = (valueNoise(vec2(u * 0.7, v1 * 0.09)) - 0.5) * 0.5;
+    vec3 big = valueNoiseD(vec2((u + warp) * 2.6, v1 * 0.10));      // broad ropes ~0.4 block across, ~10 long
+    float strand = 0.5;
+    if (near > 0.0) {
+        float fn = valueNoise(vec2((u + warp * 0.6) * 8.0 + 13.7, v2 * 0.20));
+        strand = 1.0 - abs(fn * 2.0 - 1.0);                         // ridges: thin bright lines
+        strand = mix(0.5, strand * strand * 1.25, near);
+    }
+    float field = clamp(big.x * 0.62 + strand * 0.42 - 0.02, 0.0, 1.0);
+    float white = smoothstep(0.38, 0.62, field);
+    vec2 slope = big.yz * vec2(2.6, 0.10) * 0.35 * smoothstep(64.0, 16.0, dist);
+    return vec4(white, slope, field);
 }
 #endif
 
@@ -237,11 +245,11 @@ float waterfallSplash(vec3 wp, float imp, float tm, float dist) {
     float a = valueNoise(wp.xz * 2.6 + vec2(tm * 0.9, -tm * 0.6));
     float b = valueNoise(wp.xz * 5.5 - vec2(tm * 1.7, tm * 1.3));
     float churn = a * 0.6 + b * 0.4;
-    // solid white right at the column, breaking up into patches about half a block out
-    float f = smoothstep(0.30, 0.85, imp * (0.45 + 1.1 * churn));
+    // solid white right at the column, breaking up into patches about half a block out (r2: further out, and more of it)
+    float f = smoothstep(0.22, 0.70, imp * (0.55 + 1.1 * churn));
     // and a lace of bubbles drifting further out, fading to nothing a block away (hides the block-shaped edge)
     float lace = smoothstep(0.55, 0.85, valueNoise(wp.xz * 4.3 + vec2(-tm * 0.5, tm * 0.8)) * 0.6 + churn * 0.5);
-    f = max(f, lace * smoothstep(0.0, 0.6, imp) * 0.55);
+    f = max(f, lace * smoothstep(0.0, 0.5, imp) * 0.70);
     if (dist < 24.0) {
         // fine froth (v1.8.5: was 1/12-block white squares strobing at 12 Hz, which read as glitter)
         float froth = smoothstep(0.62, 0.88, valueNoise(wp.xz * 8.5 + vec2(tm * 2.2, -tm * 1.8)));
@@ -290,7 +298,8 @@ vec4 streamWater(vec3 wp, vec2 D, float turb, float dist) {
 /* RENDERTARGETS: 0,1,2 */
 layout(location = 0) out vec4 outColor;
 layout(location = 1) out vec4 outData;
-layout(location = 2) out vec4 outFoam;   // r: whitecaps, surf and white water, g: 1 = water surface seen from below,
+layout(location = 2) out vec4 outFoam;   // r: whitecaps, surf and white water, g: falling sheets: the strand field;
+                                         // surfaces: how close a fall lands (r2: was "seen from below", which nothing read),
                                          // a: moving water (falls, streams, where a fall lands) for composite's Water Joins
 
 void main() {
@@ -410,6 +419,10 @@ void main() {
         //  surface it got a streak pattern that ignored height (vertical barcode stripes), and Water Joins and the foot
         //  splash both skipped it, so every step was a pale glass band with hard top and bottom edges)
         bool topMask = isTop;
+        // colortex2 g (nothing else reads it off the underside of the surface): on a falling sheet the strand field, for
+        // composite to turn white by how far the water has fallen; on a surface where a fall lands, how close (for mist)
+        float gOut = isTop ? imp : 0.0;
+        float sheetTop = 1.0;   // falling sheets: how high up its block this face's top edge is (1 on a full falling column)
 
         if (isTop) {
             // invisible here; composite draws the surface
@@ -462,6 +475,7 @@ void main() {
             float edgeW = clamp(wfSig.y, 0.0, 1.0);
             float edgeH = edgeW > 1e-3 ? wfSig.z / wfSig.y : 1.0;
             bool stillSide = !sloped && edgeW > 1e-3 && abs(edgeH - 0.8879) < 0.004;
+            if (!sloped) sheetTop = clamp(edgeH, 0.0, 1.0);
             if (stillSide) flowFlag = 0.0;
             vec3 light = getAmbientColor() * lmcoord.y * lmcoord.y + getTorchLight(lmcoord.x) * 0.5;
             float white;
@@ -471,6 +485,7 @@ void main() {
             vec3 A = normalize(cross(F, gNf));
             // (the edge of a still pond seen through glass is no fall: no ropes there, and no noise worked out)
             vec4 sh = stillSide ? vec4(0.0, 0.0, 0.0, 0.5) : waterfallSheet(wpS, F, dist);
+            gOut = sh.w;
             vec3 nW = gNf;
             float clear = 0.0;   // the water is glassy where it first pours over the lip, and turns white as it falls
             if (sloped) {
@@ -506,8 +521,11 @@ void main() {
             // says so). Only a faint fallback colour goes in here, for where composite can't see the water: behind glass
             // or ice (they overwrite the water's data) and from under water. v1.8.5: it was 38-70% opaque milky blue,
             // which composite then took as the background and shaded again (the pale glass-pillar look).
+            // (r2: fainter still when your eyes are out of the water, where composite does draw the sheet: this milky
+            //  layer is part of what composite sees behind the sheet, and made every fall and step a pale glass pane)
+            float fbA = isEyeInWater == 1 ? 0.14 + 0.24 * wc : 0.05 + 0.10 * wc;
             outColor = vec4(mix(vec3(0.20, 0.42, 0.45), vec3(0.55, 0.68, 0.70), wc) * detail * light * 1.5,
-                            stillSide ? 0.22 : 0.14 + 0.24 * wc);
+                            stillSide ? 0.22 : fbA);
             n = mat3(gbufferModelView) * nW;
         #else
             // (v1.8.3) Minecraft's own texture, block by block
@@ -523,13 +541,16 @@ void main() {
         }
         // a: > 0.5 means water top surface, 0.1..0.5 means water side
         float mask = topMask ? 0.6 + 0.4 * lmcoord.y : 0.15 + 0.3 * lmcoord.y;
-        outData = vec4(encodeNormal(n), lmcoord.x, mask);
+        // b: block light; on a falling sheet (r2) with the height of its top edge in its block packed below it: the
+        // integer part (of b * 256) is block light in 255ths, the fraction 0.02 + 0.94 * height. (RGBA16: room to spare.)
+        float bOut = topMask ? lmcoord.x : (floor(lmcoord.x * 255.0 + 0.5) + 0.02 + 0.94 * sheetTop) / 256.0;
+        outData = vec4(encodeNormal(n), bOut, mask);
         // remember when we're looking at the surface from underneath (under a wave, or swimming)
         // only a real "from below" when the surface is above your eyes: tilted wave faces seen at a grazing angle
         // from above can also face away from the camera, and used to paint dark boxes over swimmers
         bool belowSurface = isTop && !gl_FrontFacing && playerPos.y > -0.05;
         // a: 0 = still water; moving water 0.51 .. 1, rising with how much it's drawn as a running stream
-        outFoam = vec4(outFoam.r, belowSurface ? 1.0 : 0.0, 0.0, flowFlag > 0.0 ? 0.51 + 0.49 * clamp(streamW, 0.0, 1.0) : 0.0);
+        outFoam = vec4(outFoam.r, belowSurface ? 0.0 : clamp(gOut, 0.0, 1.0), 0.0, flowFlag > 0.0 ? 0.51 + 0.49 * clamp(streamW, 0.0, 1.0) : 0.0);
     } else {
         vec4 albedo = texture(gtexture, texcoord) * glcolor;
         if (albedo.a < 0.02) discard;
