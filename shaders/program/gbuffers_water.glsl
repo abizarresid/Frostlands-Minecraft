@@ -401,7 +401,8 @@ void main() {
             if (streamW > 0.0) {
                 // rough only where it lands below a step: imp runs smoothly over the surface (not triangle by triangle,
                 // which lit the spills up as flat pale bands), wavered so the foam line isn't straight block to block
-                float impW = imp + (valueNoise(wpS.xz * 1.9 + vec2(tmS * 0.3, 0.0)) - 0.5) * 0.6 * smoothstep(0.0, 0.3, imp);
+                // (v1.8.5: the wavering noise is only worked out where a fall lands; it was multiplied by 0 elsewhere)
+                float impW = imp > 0.0 ? imp + (valueNoise(wpS.xz * 1.9 + vec2(tmS * 0.3, 0.0)) - 0.5) * 0.6 * smoothstep(0.0, 0.3, imp) : 0.0;
                 float turb = clamp(impW * 1.2, 0.0, 1.0);
                 vec4 st = streamWater(wpS, D, turb, dist);
                 vec3 nW = mat3(gbufferModelViewInverse) * n;

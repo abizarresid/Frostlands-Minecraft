@@ -318,11 +318,18 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 //   right beside the water). Uses the same taps, so only with Water Joins on.
 // - Flowing Streams: the blend between running stream and still lake look is evened out over the same taps, so it
 //   doesn't change triangle by triangle where a stream flattens out over a lake.
+// Cost (v1.8.5): only moving-water pixels (colortex2.a) call this. Each Water Joins tap fetches colortex1 first and
+// stops there when the tap can't matter (off the water, with no stream bank to look for); surface-beside-surface taps
+// (most of a stream) take colortex2 only, with no depth; only taps across an edge or onto the bank read depth. Taps
+// only within JOIN_RANGE (Fast 48 blocks, Smooth 64, eased out over the last fifth).
+#if WATER_JOINS == 1
+    #define JOIN_RANGE 48.0
+#else
+    #define JOIN_RANGE 64.0
+#endif
 void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, inout float stream) {
     bool top = data.a > 0.5;
-    vec3 n = decodeNormal(data.rg);
     vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
-    vec2 px = 1.0 / vec2(viewWidth, viewHeight);
     float noise = ign(gl_FragCoord.xy);
 
     if (!top && WATERFALL_SPLASH > 0.0) {
@@ -331,8 +338,8 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, ino
             vec3 q = pW - vec3(0.0, i == 0 ? 0.5 : 1.3, 0.0);
             vec3 sq = viewToScreen((gbufferModelView * vec4(q, 1.0)).xyz);
             if (sq.x < 0.0 || sq.x > 1.0 || sq.y < 0.0 || sq.y > 1.0) continue;
-            if (texture(colortex1, sq.xy).a <= 0.5) continue;   // no water surface there
-            vec3 h = (gbufferModelViewInverse * vec4(screenToView(sq.xy, texture(depthtex0, sq.xy).r), 1.0)).xyz;
+            if (textureLod(colortex1, sq.xy, 0.0).a <= 0.5) continue;   // no water surface there
+            vec3 h = (gbufferModelViewInverse * vec4(screenToView(sq.xy, textureLod(depthtex0, sq.xy, 0.0).r), 1.0)).xyz;
             float dy = pW.y - h.y;
             if (dy > -0.1 && dy < 1.8 && length(h.xz - pW.xz) < 3.0) above = min(above, max(dy, 0.0));
         }
@@ -343,13 +350,21 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, ino
     }
 
 #if WATER_JOINS > 0
+    if (dist >= JOIN_RANGE) return;
     #if WATER_JOINS == 1
     const int TAPS = 4;
     #else
     const int TAPS = 8;
     #endif
+    vec3 n = decodeNormal(data.rg);
+    vec2 px = 1.0 / vec2(viewWidth, viewHeight);
     float ppb = gbufferProjection[1][1] * 0.5 * viewHeight / max(-viewPos.z, 0.05);   // pixels per block here
     float r = clamp(0.32 * ppb, 1.5, 28.0);
+    #ifdef WATER_STREAMS
+    bool wantBank = stream > 0.0;     // taps off the water only matter beside a running stream (the bank)
+    #else
+    bool wantBank = false;
+    #endif
     vec3 nSum = vec3(0.0);
     float wSum = 0.0, fMax = 0.0, bank = 0.0, sSum = stream, sN = 1.0;
     for (int i = 0; i < TAPS; i++) {
@@ -358,47 +373,54 @@ void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float dist, ino
         float ri = (TAPS == 8 && (i & 1) == 1) ? r * 0.55 : r;
         vec2 uv = texcoord + vec2(cos(a), sin(a)) * ri * px;
         if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
-        vec4 d = texture(colortex1, uv);
-        float td = distance(screenToView(uv, texture(depthtex0, uv).r), viewPos);
-        if (d.a <= 0.1) {                                                              // not water
-        #ifdef WATER_STREAMS
-            if (stream > 0.0 && td < 0.7) bank += 1.0;                                 // the bank, right beside it
-        #endif
+        vec4 d = textureLod(colortex1, uv, 0.0);
+        bool isW = d.a > 0.1;
+        if (!isW && !wantBank) continue;                                               // not water, no bank to find
+    #ifdef WATER_STREAMS
+        if (top && d.a > 0.5) {
+            // surface beside surface: only the stream blend is evened out (two surface pixels are never blended, so the
+            // ripples and waves on rivers stay sharp). No depth test here (v1.8.5): it was the costliest part, and
+            // averaging a blend weight with the stream just behind a rim can't be seen.
+            float ta = textureLod(colortex2, uv, 0.0).a;
+            sSum += ta > 0.5 ? clamp((ta - 0.51) / 0.49, 0.0, 1.0) : 0.0;
+            sN += 1.0;
+            continue;
+        }
+    #else
+        if (top && d.a > 0.5) continue;                                                // surface beside surface: never blended
+    #endif
+        float td = distance(screenToView(uv, textureLod(depthtex0, uv, 0.0).r), viewPos);
+        if (!isW) {                                                                    // not water
+            if (td < 0.7) bank += 1.0;                                                 // the bank, right beside it
             continue;
         }
         if (td > 0.9) continue;                                                        // another surface
-    #ifdef WATER_STREAMS
-        if (top && d.a > 0.5) {
-            float ta = texture(colortex2, uv).a;
-            sSum += ta > 0.5 ? clamp((ta - 0.51) / 0.49, 0.0, 1.0) : 0.0;
-            sN += 1.0;
-        }
-    #endif
-        vec3 nt = decodeNormal(d.rg);
         // across an edge: the other kind of face (surface / falling sheet), or another face of the falling water turned
         // away from this one (the corner of a column, the fold between a spill and the face below it). Two surface
         // pixels are never blended, so the ripples and waves on rivers stay sharp.
-        bool tt = d.a > 0.5;
-        float edge = (tt != top) ? 1.0 : (top ? 0.0 : smoothstep(0.99, 0.8, dot(nt, n)));
+        bool tt = d.a > 0.5;                                                           // (top && tt can't get here)
+        vec3 nt = decodeNormal(d.rg);
+        float edge = (tt != top) ? 1.0 : smoothstep(0.99, 0.8, dot(nt, n));
         if (edge <= 0.0) continue;
         nSum += nt * edge;
         wSum += edge;
-        fMax = max(fMax, texture(colortex2, uv).r * edge);
+        fMax = max(fMax, textureLod(colortex2, uv, 0.0).r * edge);
     }
+    float jf = smoothstep(JOIN_RANGE, JOIN_RANGE * 0.8, dist);   // eased out toward the end of the range
     if (wSum > 0.0) {
-        float b = min(1.0, 2.0 * wSum / float(TAPS));   // 1 right at the edge, fading to 0 a third of a block in
+        float b = min(1.0, 2.0 * wSum / float(TAPS)) * jf;   // 1 right at the edge, fading to 0 a third of a block in
         n = normalize(n + normalize(nSum) * b);
         data.rg = encodeNormal(n);
         foam = max(foam, fMax * 0.8 * b);
     }
     #ifdef WATER_STREAMS
-    if (top) stream = sSum / sN;
+    if (top) stream = mix(stream, sSum / sN, jf);
     if (bank > 0.0) {
         float tm = mod(frameTimeCounter, 3600.0);
         vec3 wp = pW + cameraPosition;
         float lace = valueNoise(wp.xz * 3.1 + vec2(tm * 0.7, -tm * 0.4)) * 0.6 + valueNoise(wp.xz * 7.3 - tm * 0.9) * 0.4;
         float bf = smoothstep(0.0, 0.5, bank / float(TAPS)) * smoothstep(0.35, 0.75, lace);
-        foam = max(foam, bf * 0.6 * stream * WATERFALL_FOAM);
+        foam = max(foam, bf * 0.6 * stream * WATERFALL_FOAM * jf);
     }
     #endif
 #endif
