@@ -1,4 +1,10 @@
 // God rays: light shafts streaming from the sun through gaps in trees and clouds.
+// Light Rays: shafts of sun or moon light through windows and openings, marched through the shadow map (to colortex4;
+// final.glsl softens them and adds them in).
+/*
+const int colortex4Format = RGBA16F;
+const bool colortex4Clear = false;
+*/
 #include "/lib/settings.glsl"
 #include "/lib/uniforms.glsl"
 #include "/lib/common.glsl"
@@ -18,22 +24,124 @@ uniform sampler2D depthtex0;
 
 in vec2 texcoord;
 
+uniform sampler2D colortex3;
+uniform float frameTime;
 #ifdef DISTANT_HORIZONS
 uniform sampler2D dhDepthTex0;
 #endif
 #include "/lib/sky.glsl"
+#if defined LIGHT_RAYS && defined SHADOWS && !defined NETHER && !defined END
+    #define HAS_LIGHT_RAYS
+#endif
+#ifdef HAS_LIGHT_RAYS
+#include "/lib/shadows.glsl"
+#ifdef LIGHT_RAYS_GLASS
+const bool shadowHardwareFiltering0 = true;   // shadowtex0 compared in hardware, like shadowtex1
+uniform sampler2DShadow shadowtex0;   // with stained glass, ice and water (shadowtex1 has only opaque blocks)
+uniform sampler2D shadowcolor0;       // their colour, from the shadow pass
+#endif
 
-/* RENDERTARGETS: 0 */
+// Light Rays. March from the eye toward this pixel (at most 40 blocks; 24 into the sky) and count how much of the way
+// is in sun- or moonlight, from the shadow map: lit stretches beside shadowed ones are the shafts. The two ends are put
+// in shadow space once and the samples are lerped between them (the shadow projection is orthographic), so a sample
+// is a lerp, the distortion and one shadow tap (two and a colour fetch only where stained glass is in the way).
+// The haze is thin outdoors and thicker when you're enclosed (your eye's sky light), so a dark hall fills with shafts
+// while an open field doesn't fog over. Light through stained glass takes its colour.
+// Cost per pixel: LIGHT_RAY_SAMPLES x (1 shadow tap, +1 tap and 1 colour fetch with glass in the way) + 2 mat4.
+vec3 lightRays(vec3 viewPos, bool sky, float noise) {
+    vec3 pp = mat3(gbufferModelViewInverse) * viewPos;   // from the eye (the translation cancels)
+    float len = min(length(pp), sky ? 24.0 : 40.0);
+    vec3 dir = normalize(pp);
+    vec3 s0 = (shadowProjection * (shadowModelView * vec4(0.0, 0.0, 0.0, 1.0))).xyz;
+    vec3 s1 = (shadowProjection * (shadowModelView * vec4(dir * len, 1.0))).xyz;
+    vec3 acc = vec3(0.0);
+    for (int i = 0; i < LIGHT_RAY_SAMPLES; i++) {
+        float t = (float(i) + noise) / float(LIGHT_RAY_SAMPLES);
+        t *= t;                                          // closer samples nearer the eye, where shafts are seen best
+        vec3 sp = distortShadow(mix(s0, s1, t)) * 0.5 + 0.5;
+        if (any(lessThan(sp.xy, vec2(0.0))) || any(greaterThan(sp.xy, vec2(1.0)))) { acc += 1.0; continue; }
+        sp.z -= 0.0002;
+        float lit = texture(shadowtex1, sp);
+    #ifdef LIGHT_RAYS_GLASS
+        if (lit > 0.0) {
+            float litAll = texture(shadowtex0, sp);
+            if (litAll < lit) {
+                // stained glass (or ice, water) between here and the light: its colour filters the light
+                vec4 g = texture(shadowcolor0, sp.xy);
+                vec3 filt = min(toLinear(mix(vec3(1.0), g.rgb, clamp(g.a * 1.5, 0.0, 1.0))) * 1.6, vec3(1.0));
+                acc += filt * (lit - litAll) + litAll;
+                continue;
+            }
+        }
+    #endif
+        acc += lit;
+    }
+    acc *= len / float(LIGHT_RAY_SAMPLES);   // lit length, in blocks
+
+    vec3 L = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
+    float cosA = dot(dir, L);
+    float phase = 0.35 + 2.5 * pow(0.5 + 0.5 * cosA, 6.0);   // brighter looking toward the light (forward scatter)
+    float eyeSky = eyeBrightnessSmooth.y / 240.0;
+    float enclosed = 1.0 - smoothstep(0.15, 0.85, eyeSky);
+    float density = mix(0.0015 + 0.002 * rainStrength, 0.014, enclosed);
+    // weaker while the sun or moon is right on the horizon (the light goes flat and orange, shafts would be a wall)
+    float h = getSunHeight();
+    float up = smoothstep(0.0, 0.08, abs(h));
+    return acc * density * phase * up * getDirectLightColor() * LIGHT_RAYS_STRENGTH;
+}
+#endif
+
+#ifdef GODRAYS
+/* RENDERTARGETS: 0,3,4 */
 layout(location = 0) out vec4 outColor;
+layout(location = 1) out vec4 outState;
+layout(location = 2) out vec4 outRays;
+#else
+/* RENDERTARGETS: 3,4 */
+layout(location = 0) out vec4 outState;
+layout(location = 1) out vec4 outRays;
+#endif
 
 void main() {
-    vec3 color = texture(colortex0, texcoord).rgb;
+#ifdef GODRAYS
+    vec4 src = texture(colortex0, texcoord);
+    vec3 color = src.rgb;
+#endif
+
+    // texel (0,0) of colortex3 remembers whether Distant Horizons' far land is on screen (composite.glsl fades the
+    // world's edge by it): 16 spots across the lower two thirds of the screen; on within ~0.4 s, off only after ~6 s
+    float state = texelFetch(colortex3, ivec2(0), 0).r;
+    if (gl_FragCoord.x < 1.0 && gl_FragCoord.y < 1.0) {
+        float target = 0.0;
+    #ifdef DISTANT_HORIZONS
+        int hits = 0;
+        for (int i = 0; i < 16; i++) {
+            vec2 sp = vec2((float(i) + 0.5) / 16.0, 0.12 + 0.55 * fract(float(i) * 0.618));
+            if (texture(dhDepthTex0, sp).r < 1.0) hits++;
+        }
+        target = hits >= 2 ? 1.0 : 0.0;
+    #endif
+        float dt = clamp(frameTime, 0.0, 0.25);
+        float rate = target > state ? 1.0 - exp(-dt / 0.15) : 1.0 - exp(-dt / 2.0);
+        state = clamp(mix(state, target, rate), 0.0, 1.0);
+    }
+    outState = vec4(state, 0.0, 0.0, 1.0);
+
+    outRays = vec4(0.0);
+#ifdef HAS_LIGHT_RAYS
+    float rDepth = texture(depthtex0, texcoord).r;
+    if (isEyeInWater == 0 && rDepth >= 0.56) {   // not the hand, not under water
+        vec3 rView = screenToView(texcoord, rDepth >= 1.0 ? 0.9999 : rDepth);
+        outRays = vec4(lightRays(rView, rDepth >= 1.0, ign(gl_FragCoord.xy)), 1.0);
+    }
+#endif
 
 #ifdef GODRAYS
 #if !defined NETHER && !defined END
     if (isEyeInWater == 0 && shadowLightPosition.z < 0.0) {
         vec2 lightUV = viewToScreen(shadowLightPosition).xy;
-        const int SAMPLES = 7;   // dithered, so 7 looks like 10 and costs less on every pixel
+        const int SAMPLES = GODRAY_SAMPLES;   // dithered, so 7 looks like 10 and costs less on every pixel
+        float decay = pow(0.875, 7.0 / float(SAMPLES));   // the same fade along the ray at any sample count
         vec2 delta = (lightUV - texcoord) / float(SAMPLES) * 0.85;
         vec2 coord = texcoord + delta * ign(gl_FragCoord.xy);
 
@@ -47,7 +155,7 @@ void main() {
                 rays += step(1.0, texture(depthtex0, coord).r) * weight;
             #endif
             }
-            weight *= 0.875;
+            weight *= decay;
             coord += delta;
         }
         rays /= float(SAMPLES);
@@ -63,12 +171,14 @@ void main() {
 #endif
 #endif
 
+#ifdef GODRAYS
     if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
     color = max(color, 0.0);
     // limit very bright pixels (sun sparkles etc.) so the bloom can't turn them into squares
     float lum = luminance(color);
     if (lum > 12.0) color *= 12.0 / lum;
-    outColor = vec4(color, 1.0);
+    outColor = vec4(color, src.a);   // alpha: where the light pillars start (composite.glsl), passed on to final.glsl
+#endif
 }
 
 #endif
