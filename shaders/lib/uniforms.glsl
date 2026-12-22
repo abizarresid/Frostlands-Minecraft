@@ -15,6 +15,7 @@ uniform vec3 fogColor;
 
 uniform float frameTimeCounter;
 uniform float rainStrength;
+uniform float thunderStrength;   // Iris: 0..1 in a thunderstorm (0 if the loader doesn't provide it)
 uniform float nightVision;
 uniform float viewWidth;
 uniform float viewHeight;
@@ -25,3 +26,12 @@ uniform int isEyeInWater;
 uniform int frameCounter;
 uniform int worldTime;
 uniform ivec2 eyeBrightnessSmooth;
+
+// Custom (shaders.properties): 1 in snowy biomes, 0 in mild ones, below 0 in hot ones (deserts, savannas); eased
+// over several seconds, so crossing a biome border fades snow, frost and the aurora in and out.
+uniform float hearthCold;
+// Custom (shaders.properties): 1 while you move across the ground faster than walking (sprinting), eased.
+uniform float hearthPace;
+// Custom (shaders.properties): how much it has been snowing lately (rainStrength built up over ~1.5 minutes and
+// fading over ~5 after the weather clears), for Snow Cover.
+uniform float hearthSnowfall;

@@ -25,6 +25,9 @@ in vec2 texcoord;
 in vec4 glcolor;
 
 #include "/lib/sky.glsl"
+#if defined SKY_BASIC && defined AURORA && !defined NETHER && !defined END
+#include "/lib/aurora.glsl"
+#endif
 
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
@@ -46,6 +49,9 @@ void main() {
     #endif
     vec4 clouds = getClouds(dir, cloudSteps, ign(gl_FragCoord.xy));
     vec3 skyCol = getSkyColor(dir) + getSunDisc(dir) + getStars(dir);
+    #if defined AURORA && !defined NETHER && !defined END
+    skyCol += getAurora(dir, ign(gl_FragCoord.xy + 17.0));   // behind the clouds, in front of the stars
+    #endif
     outColor = vec4(skyCol * clouds.a + clouds.rgb, 1.0);
 
 #elif defined SKY_TEXTURED
@@ -82,6 +88,9 @@ void main() {
 #elif defined WEATHER
     vec4 c = texture(gtexture, texcoord) * glcolor;
     if (c.a < 0.02) discard;
+#ifndef RAIN_STREAKS
+    if (c.b > c.r * 1.25 + 0.02) discard;   // v1.8.6: no rain streaks (the game's rain is blue, its snow is grey, so snow stays)
+#endif
     outColor = vec4(toLinear(c.rgb) * (getAmbientColor() + 0.15), c.a * 0.45);
 #endif
 }

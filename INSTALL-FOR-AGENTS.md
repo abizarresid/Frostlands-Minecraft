@@ -6,7 +6,7 @@ You are an AI agent (Claude Code, Cursor, Codex or similar) installing **Frostla
 - **Hearth**: a shader pack, `Hearth.zip`.
 - **Hearth Christmas & Magic**: a Fabric mod, `hearth-christmas-1.0.0.jar`. It adds the **Frostlands** world type (a generator for the designed 15,000-block island world) plus Christmas items.
 - What they need:
-  - **Fabric Loader**, **Fabric API**, **Sodium**, **Iris**: required.
+  - **Fabric Loader**, **Fabric API**, **Sodium**, **Iris**, **Terralith** and **Lithostitched**: required (Terralith supplies the Frostlands world's biomes).
   - **Boats N Waves**: strongly recommended, for real ocean waves and boat physics.
   - **Distant Horizons**: optional, for far views.
 
@@ -85,6 +85,8 @@ For each one:
 | `fabric-api` | Fabric API | 0.165.2+26.3 or newer |
 | `sodium` | Sodium | 0.9.2 / 0.9.3 (release, not the 0.9.4 betas) |
 | `iris` | Iris Shaders | 1.11.7+mc26.3 |
+| `terralith` | Terralith (Stardust Labs): the Frostlands world's biomes. Required to make a Frostlands world | 2.6.5+26.3 |
+| `lithostitched` | Lithostitched (needed by Terralith) | 2.0.6-fabric-26.3 |
 | `distanthorizons` | Distant Horizons (optional) | 3.3.4-26.3 |
 
 Check: all the `.jar` files are in `$GAME/mods/`, and each checksum matched.
@@ -124,9 +126,10 @@ Check:
    - **Laptop**: MacBooks and other laptops without strong cooling.
    - **Potato**: weak machines.
    - **Balanced** or **High**: gaming PCs.
+   - **Gaming PC**: RTX-class graphics cards.
 4. Suggested video settings on laptops: Render Distance 10–12, Max Framerate 45–60.
 
-Check: the Hearth options menu has Look Style, Sunset, Night & Moon, Lighting, Water, Atmosphere, Ice, Lava & Snow, and Post.
+Check: the Hearth options menu has Look Style, Sunset, Night & Moon, Lighting, Water, Atmosphere, Winter, and Post.
 
 ## 7. Making a Frostlands world (single player)
 
@@ -150,6 +153,7 @@ The real game will be one shared world that everyone joins. Use this version to 
 |---|---|
 | Crash: "requires fabric-api" | Fabric API is missing. Do step 3 again. |
 | Shader pack shows an error | Make sure it's `Hearth.zip` (zipped) and Iris is 1.11.x for 26.3. |
+| Crash making a Frostlands world, mentioning `terralith:` | Terralith (and Lithostitched) are missing. Do step 3 again. |
 | No "Frostlands" world type | `hearth-christmas-1.0.0.jar` is missing from `$GAME/mods`, or the game is using a different folder. |
 | White blobs and smeared seagrass on water with shaders **off** | Set `vanillaWaves=false` in `realwaves.properties`. |
 | Very hot laptop / low FPS | Hearth profile **Laptop** or **Potato**; render distance 10; Max Framerate 45; Distant Horizons LOD distance 64. |

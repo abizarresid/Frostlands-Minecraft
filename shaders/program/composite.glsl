@@ -8,6 +8,8 @@ const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 const int colortex2Format = RGBA8;
 const bool colortex2Clear = true;
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+const int colortex3Format = R16F;        // texel (0,0): is Distant Horizons' far land on? (smoothed over time, composite1)
+const bool colortex3Clear = false;
 */
 #include "/lib/settings.glsl"
 // Per-style fog/mist/cloud scales (Classic = all identity)
@@ -75,8 +77,10 @@ void main() {
 #ifdef FRAGMENT
 
 uniform sampler2D colortex0;
+uniform vec4 rw_params0;      // Realistic Waves sea state (z: storm 0-1); 0 without the mod
 uniform sampler2D colortex1;
-uniform sampler2D colortex2;   // r: whitecaps and surf, g: surface seen from below (gbuffers_water), b: lava heat (gbuffers_terrain)
+uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite1)
+uniform sampler2D colortex2;   // r: whitecaps and surf, g: falls: strand field / surfaces: a fall lands here (gbuffers_water), b: lava heat (gbuffers_terrain)
 uniform sampler2D depthtex0;
 uniform sampler2D depthtex1;
 uniform float hearthSettle;      // 1 just after a teleport, fading to 0 (shaders.properties)
@@ -172,12 +176,17 @@ void waterLook(float surfaceY, out vec3 absorb, out vec3 tint, out float scatter
 #else
     absorb = aClear; tint = tClear; scatterK = kClear;
 #endif
+    // Frostlands storm ocean: in a thunderstorm the open sea goes blue-black and thick (spray and churned water), the
+    // crest lips stay a touch green from the lake tint. Sea-level water only; rw_params0.z is the wave mod's own storm.
+    float storm = clamp(rw_params0.z, 0.0, 1.0) * (1.0 - smoothstep(66.0, 76.0, surfaceY));
+    tint = mix(tint, vec3(0.006, 0.014, 0.026), storm * 0.8);
+    scatterK *= 1.0 + 0.6 * storm;
     absorb /= WATER_CLARITY;
     scatterK /= WATER_CLARITY;
 }
 
 // GGX highlight for the sun on the water
-float sunGlint(vec3 n, vec3 V, vec3 L, float roughness) {
+float sunGlint(vec3 n, vec3 V, vec3 L, float roughness, float maxGlint) {
     vec3 H = normalize(L - V);
     float NdotH = max(dot(n, H), 0.0);
     float NdotL = max(dot(n, L), 0.0);
@@ -185,14 +194,33 @@ float sunGlint(vec3 n, vec3 V, vec3 L, float roughness) {
     float d = NdotH * NdotH * (a2 - 1.0) + 1.0;
     float D = a2 / (3.14159 * d * d);
     float F = 0.02 + 0.98 * pow(1.0 - max(dot(H, -V), 0.0), 5.0);
-    return min(D * F * NdotL * 0.25, 6.0);
+    return min(D * F * NdotL * 0.25, maxGlint);
 }
 
-vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir, float dist, float foam) {
+// colortex1 b: block light, and on a falling sheet (data.a 0.1..0.5) also the height of the sheet's top edge in its
+// block, packed below it by gbuffers_water (r2). x: block light 0..1, y: top edge height (1 on surfaces).
+vec2 waterB(vec4 data) {
+    if (data.a > 0.5) return vec2(data.b, 1.0);
+    float x = data.b * 256.0;
+    return vec2(floor(x) / 255.0, clamp((fract(x) - 0.02) / 0.94, 0.0, 1.0));
+}
+
+// The least light white water and streams get: the same floor terrain gets (lib/lighting.glsl), Indoor Ambient included.
+// v1.8.5: it was a flat +0.01, twice terrain's floor outdoors and 6x the light on cave walls, so foam and cave streams
+// glowed in the dark.
+vec3 waterMinLight(float skyLight) {
+    // (only the floor of Indoor Ambient: white water's own block light is added separately)
+    return vec3(0.005, 0.006, 0.008) + nightVision * vec3(0.25) + indoorLight(skyLight, 0.0);
+}
+
+// stream: 0..1, how much this pixel is a running stream (Flowing Streams; 0 on still water and on falling sheets)
+// fall: on a falling sheet (from fallShape): x how far below the top of the fall (blocks), y how thin (its outer edges),
+// z the glow of white water and spray at its foot, w the strand field; on a surface: x how close a fall lands (mist)
+vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir, float dist, float foam, float stream, vec4 fall) {
     bool top = data.a > 0.5;
     float skyLight = top ? (data.a - 0.6) / 0.4 : (data.a - 0.15) / 0.3;
     skyLight = clamp(skyLight, 0.0, 1.0);
-    float blockLight = data.b;
+    float blockLight = waterB(data).x;
     vec3 n = decodeNormal(data.rg);
     vec3 wn = mat3(gbufferModelViewInverse) * n;
     vec3 playerPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
@@ -210,7 +238,8 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     vec2 refrUV = texcoord;
     if (top) {
         // bend the view by the surface normal in screen space, gently (it used to shift up to 6% of the screen)
-        vec2 offset = n.xy * vec2(1.0, viewWidth / viewHeight) * 0.025 * clamp(rawDepth * 0.35, 0.0, 1.0) / (1.0 + dist * 0.05);
+        // (a running stream bends the bed more, so the blocks under it waver instead of showing as crisp boxes)
+        vec2 offset = n.xy * vec2(1.0, viewWidth / viewHeight) * 0.025 * (1.0 + 1.5 * stream) * clamp(rawDepth * 0.35, 0.0, 1.0) / (1.0 + dist * 0.05);
         vec2 bent = clamp(texcoord + offset, 0.001, 0.999);
         // fade the bend out smoothly where the bent sample isn't underwater (shore, fish, plants, the hand):
         // the old hard on/off switch made things under the water jump back and forth as ripples moved
@@ -242,6 +271,16 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     vec3 scatterCol = waterTint *
         (getAmbientColor() * skyLight * skyLight * 2.4 + sunCol * surfShadow * 0.35 + getTorchLight(blockLight) * 0.3 + 0.01);
     vec3 body = refracted * transmit + scatterCol * scatterAmount;
+#ifdef WATER_STREAMS
+    if (stream > 0.0) {
+        // a running stream is stirred up and full of bubbles: it scatters light, so the bed shows through softly, and it
+        // turns a clearer green where it runs gently (white water, from gbuffers_water, takes over where it's rough)
+        vec3 streamCol = vec3(0.075, 0.19, 0.16) *
+            (getAmbientColor() * skyLight * skyLight * 1.7 + sunCol * surfShadow * 0.30 + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
+        float murk = stream * (0.55 + 0.25 * foam) * clamp(waterDepth * 2.0, 0.0, 1.0);
+        body = mix(body, streamCol, murk);
+    }
+#endif
 
     // --- reflection
     float cosTheta = clamp(dot(-viewDir, n), 0.0, 1.0);
@@ -254,23 +293,302 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     vec2 hitUV;
     // far water and rays pointing up into the sky just reflect the sky (most of the open ocean): skip the trace
     float rUp = (mat3(gbufferModelViewInverse) * R).y;
-    if (dist < 48.0 && fresnel > 0.05 && rUp > 0.02 && traceReflection(viewPos, R, noise, hitUV)) {
+    // (v1.8.5: not on falling sheets or thick white water, which scatter instead of mirroring: the crisp reflected
+    //  trees on frothy water looked fake, and those pixels skip the ray march)
+    if (top && foam < 0.75 && dist < 48.0 && fresnel > 0.05 && rUp > 0.02 && traceReflection(viewPos, R, noise, hitUV)) {
         // a hit on something under the water surface isn't a reflection: ignore it (those flashed in and out)
         bool underwater = texture(depthtex0, hitUV).r < texture(depthtex1, hitUV).r - 1e-5;
         vec2 edge = smoothstep(0.0, 0.08, hitUV) * smoothstep(1.0, 0.92, hitUV);
-        if (!underwater) reflection = mix(reflection, texture(colortex0, hitUV).rgb, edge.x * edge.y * smoothstep(0.02, 0.10, rUp));
+        if (!underwater) reflection = mix(reflection, texture(colortex0, hitUV).rgb, edge.x * edge.y * smoothstep(0.02, 0.10, rUp) * (1.0 - 0.6 * stream));
     }
 #endif
 
+#ifdef WATERFALL_SHEET
+    // falling water is broken up and frothy: it doesn't mirror the sky like a glassy panel, except the smooth glassy
+    // tongue where it first pours over the lip (r2), which shows the sky in long streaks
+    float fAer = smoothstep(0.1, 2.4, fall.x);                       // how far it has fallen: 0 at the lip, 1 a couple of blocks down
+    // (capped: at a glancing angle the side of a step read as a pale glass pane)
+    if (!top) fresnel = min(fresnel * mix(0.65, 0.30, fAer) * (0.5 + 0.8 * fall.w) * (1.0 - 0.6 * fall.y), 0.10);
+#endif
+#ifdef WATER_STREAMS
+    // nor does a running stream mirror the sky like a pond (r2: 0.55 -> 0.75; at a glancing angle the thin flowing films
+    // spreading off a step still read as pale glass)
+    fresnel *= 1.0 - 0.75 * stream;
+#endif
+    // moving water (streams, falls, the white water on them) is rough: broad, broken highlights instead of a flat mirror
+    // sparkle (v1.8.5, Sid: "glossiness that's sparking out in a flat form"). Still lakes and the sea keep their look.
+    float moving = top ? stream : 1.0;
+    float rough = top ? mix(0.16, 0.44, stream) : 0.65;
+    rough = mix(rough, 0.88, clamp(foam, 0.0, 1.0) * moving);
+    rough = max(rough, moving * clamp(dist * 0.006, 0.0, 0.3));       // further off, each pixel covers more ripples
+    fresnel *= 1.0 - 0.8 * clamp(foam, 0.0, 1.0) * moving;             // froth scatters instead of mirroring the sky
     vec3 result = mix(body, reflection, fresnel);
-    result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), 0.16) * (1.0 - foam);
-    // whitecaps and breaking surf: white water, lit like snow
-    if (top && foam > 0.0) {
-        // lit a little below snow, and never fully opaque, so it reads as wet foam rather than painted white
-        vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * 0.32 + getTorchLight(blockLight) * 0.3 + 0.01);
-        result = mix(result, foamCol, foam * 0.85);
+#ifdef WATERFALL_SHEET
+    vec3 behind = refracted;   // the scene behind a falling sheet (for its soft edges, below)
+    if (!top) {
+        // r2: the glassy part of a fall is a tongue of green water: the wall behind shows through dimmed and tinted,
+        // darker where it's thick (the middle) and clearer at the thin outer edges; the old body was a pale wash of the
+        // wall, which with the milky white on top read as one flat blue strip
+        // thicker where more water lies behind the face (the lip of a deep pool: its sandy bed used to shine through
+        // pale), thinner over the air gap in front of a wall; and much thinner at the edges
+        float thick = (1.0 - 0.7 * fall.y) * clamp(0.45 + 0.25 * distance(floorView, viewPos), 0.45, 1.0);
+        vec3 sheetLight = getAmbientColor() * skyLight * skyLight + sunCol * surfShadow * 0.22 + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight);
+        vec3 glass = refracted * mix(vec3(1.0), vec3(0.20, 0.40, 0.38), thick) + vec3(0.035, 0.10, 0.10) * sheetLight * thick;
+        result = mix(glass, reflection, fresnel);
+        // the lip: the water curving over the edge catches the sky in a bright band
+        float rim = (1.0 - smoothstep(0.0, 0.35, fall.x)) * (1.0 - 0.6 * fall.y) * (0.35 + 0.9 * fall.w);
+        result += reflection * rim * 0.10 + sheetLight * rim * 0.08;
     }
+#endif
+    result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), rough, mix(6.0, 2.0, moving)) * (1.0 - foam);
+    // whitecaps, breaking surf and waterfalls: white water, lit like snow
+    if (foam > 0.0) {
+        // lit a little below snow, and never fully opaque, so it reads as wet foam rather than painted white
+        float foamSun = 0.32;
+    #ifdef WATERFALL_SHEET
+        // white water on a falling sheet is a little brighter where it turns toward the sun, so the curve over a lip and
+        // the ropes of water show in it (surfaces keep the flat v1.8.3 lighting)
+        if (!top) foamSun *= 0.8 + 0.6 * max(dot(wn, normalize(mat3(gbufferModelViewInverse) * shadowLightPosition)), 0.0);
+    #endif
+        vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * foamSun + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
+        float foamCover = 0.85;
+    #ifdef WATERFALL_SHEET
+        if (!top) {
+            // r2: churned white water on a fall is brighter and more solid than surf (it's all bubbles, and lit from
+            // every side), and glows where it boils up at the foot
+            // its strands aren't all equally lit: brighter along the thick ropes, greyer between (the strand field)
+            foamCol *= mix(0.74 + 0.50 * fall.w, 1.0, fall.z) * (1.10 + 0.45 * fall.z);
+            foamCover = 0.95;
+        }
+    #endif
+        result = mix(result, foamCol, foam * foamCover);
+    }
+#ifdef WATERFALL_SHEET
+    if (!top) {
+        // a falling sheet seen edge-on thins out into what's behind it (v1.8.5: its sides were razor-straight voxel
+        // edges); white water stays more solid
+        // (r2: wider, and white water fades too: the side of a stream seen edge-on was a pale glass panel)
+        float edgeSoft = smoothstep(0.0, 0.45, cosTheta);
+        result = mix(behind, result, mix(edgeSoft, 1.0, clamp(foam, 0.0, 1.0) * 0.35));
+    } else if (fall.x > 0.0) {
+        // mist over the water where a fall lands: a soft bright haze, not patchy like the foam
+        vec3 mistCol = vec3(0.80, 0.86, 0.90) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * 0.25 + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
+        vec3 wpM = playerPos + cameraPosition;
+        float tmM = mod(frameTimeCounter, 3600.0);
+        float puff = valueNoise(wpM.xz * 1.3 + vec2(tmM * 0.25, -tmM * 0.18));   // drifting, so it isn't block-shaped
+        result = mix(result, mistCol, fall.x * fall.x * (0.08 + 0.30 * puff));
+    }
+#endif
     return result;
+}
+
+// Where falls meet pools and lips (Water Joins and Waterfall Splash). Only on moving water (gbuffers_water marks it in
+// colortex2.a), so still lakes and the open sea cost nothing extra.
+// - The foot of a fall: a falling sheet just above the water it lands in turns to white water, so the sheet runs into
+//   the splash on the surface (gbuffers_water) with no cut line. Two taps a little below this point.
+// - Water Joins: the normal (and the white water) is blended with the water just across an edge: a lip, the foot of a
+//   fall, the corner of a falling column. The flat faces of the blocks then shade like water curving round, not like a
+//   box. 4 or 8 taps around the pixel, about a third of a block out, skipped where the taps land on another surface.
+// - Flowing Streams: a little white water along the banks of a running stream (taps that land on the ground or a wall
+//   right beside the water). Uses the same taps, so only with Water Joins on.
+// Cost (v1.8.5): only moving-water pixels (colortex2.a) call this. Each Water Joins tap fetches colortex1 first and
+// stops there when the tap can't matter (off the water, with no stream bank to look for); surface-beside-surface taps
+// (most of a stream) take colortex2 only, with no depth; only taps across an edge or onto the bank read depth. Taps
+// only within JOIN_RANGE (Fast 48 blocks, Smooth 64, eased out over the last fifth).
+// screenToView for a plain perspective projection, in a handful of ops instead of a mat4 multiply and divide. Exact
+// without off-centre terms; if the projection carries view bobbing it is slightly off, so the Water Joins loop works
+// out the centre pixel with it too, and only distances between nearby points are compared (the errors cancel).
+vec3 tapView(vec2 uv, float depth) {
+    float z = -gbufferProjection[3][2] / (depth * 2.0 - 1.0 + gbufferProjection[2][2]);
+    return vec3((uv * 2.0 - 1.0) * (-z) / vec2(gbufferProjection[0][0], gbufferProjection[1][1]), z);
+}
+// Falling sheets (r2): what a fall looks like depends on where on the fall you are, which gbuffers_water can't see (each
+// block of a fall is drawn on its own). Real falls pour over the lip as a smooth glassy tongue, break up into white strands
+// as they drop, thin out and turn clear at their edges, and boil up white at the foot with spray above it. A few taps on
+// the sheet itself find out:
+// - how far below the top of the fall this point is: 3 taps at the middle of the 1, 2 and 3 blocks above (a tap that is
+//   off screen or hidden behind something counts as more fall), plus where in its own block this point sits, so it runs
+//   on smoothly from block to block (the top of a fall is taken to be ~0.85 up its top block, where a lip pours over);
+// - its outer edges: 2 taps at the middle of the blocks to either side, across the sheet;
+// - its foot: 3 taps 0.3, 0.75 and 1.45 blocks below, for the water or ground it lands on (v1.8.5).
+// 8 colortex1 and depth fetches on falling-sheet pixels only; nothing anywhere else.
+// Is there falling sheet at q (player space), at about that depth? 1 yes, 0 no, -1 can't tell (off screen, or hidden
+// behind something nearer).
+float sheetTap(vec3 q) {
+    vec3 sq = viewToScreen((gbufferModelView * vec4(q, 1.0)).xyz);
+    if (sq.x < 0.0 || sq.x > 1.0 || sq.y < 0.0 || sq.y > 1.0) return -1.0;
+    float d = textureLod(depthtex0, sq.xy, 0.0).r;
+    float zq = gbufferProjection[3][2] / (sq.z * 2.0 - 1.0 + gbufferProjection[2][2]);   // -view z of q, and of what's there
+    float zt = gbufferProjection[3][2] / (d * 2.0 - 1.0 + gbufferProjection[2][2]);
+    if (zt < zq - 0.45) return -1.0;
+    float da = textureLod(colortex1, sq.xy, 0.0).a;
+    return (da > 0.1 && da <= 0.5 && abs(zt - zq) < 0.6) ? 1.0 : 0.0;
+}
+
+// foam: in, gbuffers_water's white water (fallback); out, the white water for this point of the fall.
+// field: the strand field (colortex2 g). Returns renderWater's fall vector.
+vec4 fallShape(vec4 data, vec3 viewPos, float dist, float field, inout float foam) {
+    vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+    vec3 wp = pW + cameraPosition;
+    float tm = mod(frameTimeCounter, 3600.0);
+    float noise = ign(gl_FragCoord.xy);
+    vec3 sN = mat3(gbufferModelViewInverse) * decodeNormal(data.rg);
+    sN = normalize(vec3(sN.x, 0.0, sN.z) + vec3(1e-4, 0.0, 0.0));   // out of the sheet, level
+
+    vec3 A = abs(sN.x) > abs(sN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    float fy = fract(wp.y);
+    float hTop = waterB(data).y;                                    // this face's top edge, up its block (gbuffers_water)
+    float topDist = hTop < 0.95 ? max(hTop - fy, 0.0) : 1.5, thin = 0.0;
+#ifdef WATERFALL_SHEET
+    // how far below the top of the fall
+    vec3 mid = vec3(pW.x, pW.y - fy + 0.5, pW.z);                   // the middle of this block, on the sheet
+    float above = 0.0;
+    for (int k = 1; k <= 3; k++) {
+        if (sheetTap(mid + vec3(0.0, float(k), 0.0)) == 0.0) break;
+        above += 1.0;
+    }
+    // (a face that tops out inside its block is the top of the fall: its own top edge is exact; above that, the top block
+    //  of a fall is taken to pour over ~0.85 up)
+    topDist = hTop < 0.95 ? max(hTop - fy, 0.0) : max(above + 0.85 - fy, 0.0);
+
+    // the outer edges: the blocks to either side across the sheet (a block grid axis: falls are made of blocks)
+    float fa = fract(dot(wp, A));
+    float edgeD = 9.0;
+    if (sheetTap(pW + A * (1.5 - fa)) == 0.0) edgeD = 1.0 - fa;
+    if (sheetTap(pW - A * (0.5 + fa)) == 0.0) edgeD = min(edgeD, fa);
+    // frayed: the edge wanders in and out along the fall, and moves with it
+    float fray = valueNoise(vec2(dot(wp, A) * 3.0, wp.y * 0.8 + tm * WATERFALL_SPEED * 0.8));
+    thin = 1.0 - smoothstep(0.0, 0.22 + 0.36 * fray, edgeD);
+
+    // white water: sparse thin strands where it pours over the lip, thickening as it falls until it's mostly white with
+    // darker gaps; less of it, and fainter, toward the thin edges
+    float aer = smoothstep(0.1, 2.4, topDist);
+    // (crisp strands, not a soft partial white: a thin milky veil over the whole face read as frosted glass)
+    float thr = mix(0.74, 0.44, aer);
+    float white = smoothstep(thr - 0.07, thr + 0.07, field) * mix(0.80, 0.95, aer) * WATERFALL_FOAM;
+    white *= 1.0 - 0.85 * thin;
+#else
+    float white = foam;   // (Minecraft's own texture: gbuffers_water's white water as it was)
+#endif
+
+    // the foot: where it lands on water or ground, found with three taps below (v1.8.5)
+    float glow = 0.0;
+    if (WATERFALL_SPLASH > 0.0) {
+        float land = 9.0;   // how high this point of the falling sheet is above what it lands on
+        for (int i = 0; i < 3; i++) {
+            vec3 q = pW - vec3(0.0, i == 0 ? 0.3 : (i == 1 ? 0.75 : 1.45), 0.0);
+            vec3 sq = viewToScreen((gbufferModelView * vec4(q, 1.0)).xyz);
+            if (sq.x < 0.0 || sq.x > 1.0 || sq.y < 0.0 || sq.y > 1.0) continue;
+            float da = textureLod(colortex1, sq.xy, 0.0).a;
+            if (da > 0.1 && da <= 0.5) continue;                 // still the falling sheet
+            float sd = textureLod(depthtex0, sq.xy, 0.0).r;
+            if (sd >= 1.0) continue;
+            vec3 h = (gbufferModelViewInverse * vec4(screenToView(sq.xy, sd), 1.0)).xyz;
+            // solid ground counts only in front of the sheet or under it, not the cliff behind the fall
+            if (da <= 0.1 && dot(h - pW, sN) < -0.3) continue;
+            float dy = pW.y - h.y;
+            if (dy > -0.15 && dy < 2.0 && length(h.xz - pW.xz) < 2.5) land = min(land, max(dy, 0.0));
+        }
+        // a band of solid boiling white just above the landing, rising in uneven tongues (plume) and higher up the ropes
+        // already streaming down; then a veil of spray up to ~2 blocks: the fall dissolves into its splash
+        float plume = valueNoise(vec2(dot(wp, A) * 2.2, wp.y * 1.4 - tm * 2.5));
+        // (r2: only where the water has really dropped: the low side of a thin film of water over the ground, or the
+        //  edge of a stream, isn't a fall, and its foot used to draw a hard white outline round every such edge)
+        float drop = smoothstep(0.15, 0.6, topDist + min(land, 3.0));
+        float foot = (1.0 - smoothstep(0.15, 0.95 + 0.5 * white + 0.6 * plume, land)) * drop;
+        float spray = (1.0 - smoothstep(0.3, 2.6, land)) * (0.35 + 0.40 * plume) * drop;
+        white = max(white, max(foot * (1.0 + 0.3 * noise), spray) * WATERFALL_SPLASH);
+        glow = max(foot, spray * 0.6) * WATERFALL_SPLASH;
+    }
+    foam = clamp(white, 0.0, 1.0);
+    return vec4(topDist, thin, glow, field);
+}
+
+#if WATER_JOINS == 1
+    #define JOIN_RANGE 48.0
+#else
+    #define JOIN_RANGE 64.0
+#endif
+void waterJoins(inout vec4 data, inout float foam, vec3 viewPos, float depth0, float dist, inout float stream) {
+    bool top = data.a > 0.5;
+    vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+    float noise = ign(gl_FragCoord.xy);
+
+#if WATER_JOINS > 0
+    if (dist >= JOIN_RANGE) return;
+    #if WATER_JOINS == 1
+    const int TAPS = 4;
+    #else
+    const int TAPS = 8;
+    #endif
+    vec3 n = decodeNormal(data.rg);
+    vec2 px = 1.0 / vec2(viewWidth, viewHeight);
+    vec3 vC = tapView(texcoord, depth0);   // this pixel, unprojected the same way as the taps
+    float ppb = gbufferProjection[1][1] * 0.5 * viewHeight / max(-viewPos.z, 0.05);   // pixels per block here
+    float r = clamp(0.32 * ppb, 1.5, 28.0);
+    #ifdef WATER_STREAMS
+    bool wantBank = stream > 0.0;     // taps off the water only matter beside a running stream (the bank)
+    #else
+    bool wantBank = false;
+    #endif
+    vec3 nSum = vec3(0.0);
+    float wSum = 0.0, fMax = 0.0, bank = 0.0;
+    // turned a little from pixel to pixel (a full turn of noise left a screen-door stipple along the edges); one sin/cos
+    // for the first tap, then each next tap is the last one turned by a fixed step
+    float a0 = (0.5 + (noise - 0.5) * 0.35) * (6.2831853 / float(TAPS));
+    vec2 dir = vec2(cos(a0), sin(a0));
+    const float STEP_A = 6.2831853 / float(TAPS);
+    const mat2 TURN = mat2(cos(STEP_A), sin(STEP_A), -sin(STEP_A), cos(STEP_A));
+    for (int i = 0; i < TAPS; i++) {
+        if (i > 0) dir = TURN * dir;
+        float ri = (TAPS == 8 && (i & 1) == 1) ? r * 0.55 : r;
+        vec2 uv = texcoord + dir * ri * px;
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) continue;
+        vec4 d = textureLod(colortex1, uv, 0.0);
+        bool isW = d.a > 0.1;
+        if (!isW && !wantBank) continue;                                               // not water, no bank to find
+        // surface beside surface: never blended, so the ripples and waves on rivers stay sharp. (v1.8.5: the stream blend
+        // used to be averaged over these taps too; gbuffers_water now makes it smooth from the block corners, so a tap
+        // here costs one fetch, and the middle of a stream 4 fetches in all, was 12)
+        if (top && d.a > 0.5) continue;
+        vec3 vT = tapView(uv, textureLod(depthtex0, uv, 0.0).r);
+        float td = distance(vT, vC);
+        if (!isW) {                                                                    // not water
+            if (td < 0.7) bank += 1.0;                                                 // the bank, right beside it
+            continue;
+        }
+        if (td > 0.9) continue;                                                        // another surface
+        // across an edge: the other kind of face (surface / falling sheet), or another face of the falling water turned
+        // away from this one (the corner of a column, the fold between a spill and the face below it). Two surface
+        // pixels are never blended, so the ripples and waves on rivers stay sharp.
+        bool tt = d.a > 0.5;                                                           // (top && tt can't get here)
+        vec3 nt = decodeNormal(d.rg);
+        float edge = (tt != top) ? 1.0 : smoothstep(0.99, 0.8, dot(nt, n));
+        if (edge <= 0.0) continue;
+        nSum += nt * edge;
+        wSum += edge;
+        // (r2: a surface takes white water only from a sheet rising above it, the foot of a fall; where the sheet drops
+        //  away below it, the lip, the white of the fall used to run up onto the water above as a hard bright line)
+        bool lipTap = top && dot(vT - vC, gbufferModelView[1].xyz) < 0.0;
+        if (!lipTap) fMax = max(fMax, textureLod(colortex2, uv, 0.0).r * edge);
+    }
+    float jf = smoothstep(JOIN_RANGE, JOIN_RANGE * 0.8, dist);   // eased out toward the end of the range
+    if (wSum > 0.0) {
+        float b = min(1.0, 2.0 * wSum / float(TAPS)) * jf;   // 1 right at the edge, fading to 0 a third of a block in
+        n = normalize(n + normalize(nSum) * b);
+        data.rg = encodeNormal(n);
+        foam = max(foam, fMax * 0.8 * b);
+    }
+    #ifdef WATER_STREAMS
+    if (bank > 0.0) {
+        float tm = mod(frameTimeCounter, 3600.0);
+        vec3 wp = pW + cameraPosition;
+        float lace = valueNoise(wp.xz * 3.1 + vec2(tm * 0.7, -tm * 0.4)) * 0.6 + valueNoise(wp.xz * 7.3 - tm * 0.9) * 0.4;
+        float bf = smoothstep(0.0, 0.5, bank / float(TAPS)) * smoothstep(0.35, 0.75, lace);
+        foam = max(foam, bf * 0.6 * stream * WATERFALL_FOAM * jf);
+    }
+    #endif
+#endif
 }
 
 // The water surface seen from underneath. Looking steeply up you see the world above through a bright
@@ -556,6 +874,18 @@ void main() {
     // depth0 < 0.56 is the player's hand, which is never water
     bool isWater = data.a > 0.1 && depth0 >= 0.56;
 
+#ifdef LIGHT_PILLARS
+    // light pillars (final.glsl): how much brighter this pixel is than anything lit at night, so only lamps,
+    // lanterns, glowstone and fires count (torch-lit snow right beside them stays under ~2.2; their own bright pixels
+    // are 3-10). Not the sky, the moon or the northern lights, not water, and nothing within ~16 blocks (a pillar is
+    // something you see over a far village, not over the lantern next to you). Kept in the alpha channel, which
+    // final.glsl reads from the small mipmap levels. Taken before the haze, from the light's own brightness.
+    float pillarSrc = 0.0;
+    if (pillarAmount() > 0.001 && depth0 >= 0.56 && (depth0 < 1.0 || farLand) && !isWater) {
+        pillarSrc = clamp(luminance(color) - 2.4 * max(TORCH_BRIGHTNESS, 1.0), 0.0, 4.0) * smoothstep(14.0, 32.0, dist);
+    }
+#endif
+
 #ifdef WORLD_OUTLINE
     // soft dark outlines where a block edge stands in front of something further away (silhouettes and
     // corners), within 64 blocks. Four depth taps; distances compared relative to depth so it scales.
@@ -574,13 +904,36 @@ void main() {
     }
 #endif
 
-    vec2 extra = texture(colortex2, texcoord).rg;
+    vec4 extra = isWater ? texture(colortex2, texcoord) : vec4(0.0);   // (v1.8.5: only water reads it)
     bool fromBelow = data.a > 0.5 && isEyeInWater == 1 && !farLand;   // the wave mod moves isEyeInWater with the waves
     if (isWater && fromBelow && isEyeInWater != 2) {
         color = renderUnderside(color, data, viewDir);
     } else if (isWater && isEyeInWater == 0) {
-        color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r);
+        float stream = 0.0;
+    #ifdef WATER_STREAMS
+        if (extra.a > 0.5 && data.a > 0.5) stream = clamp((extra.a - 0.51) / 0.49, 0.0, 1.0);
+    #endif
+        vec4 fall = vec4(0.0);
+        if (data.a > 0.5) fall.x = extra.g;                          // mist where a fall lands
+        else if (extra.a > 0.5) {
+            // a falling sheet: glassy over the lip, white as it falls, thin at its edges, boiling at its foot
+            if (dist < 96.0) fall = fallShape(data, viewPos, dist, extra.g, extra.r);
+            else fall = vec4(1.5, 0.0, 0.0, extra.g);
+        }
+    #if WATER_JOINS > 0
+        if (extra.a > 0.5 && dist < 64.0) waterJoins(data, extra.r, viewPos, depth0, dist, stream);
+    #endif
+        color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r, stream, fall);
     }
+#ifdef WATERFALL_SHEET
+    else if (isWater && isEyeInWater == 1 && data.a <= 0.5 && extra.r > 0.0) {
+        // a fall seen from under the water: its white water, softly (v1.8.5: falls only leave a faint colour in the
+        // gbuffer now, and nothing else shaded them from below)
+        float skyUW = clamp((data.a - 0.15) / 0.3, 0.0, 1.0);
+        vec3 foamUW = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyUW * skyUW + getTorchLight(waterB(data).x) * 0.3 + waterMinLight(skyUW));
+        color = mix(color, foamUW, clamp(extra.r, 0.0, 1.0) * 0.6);
+    }
+#endif
 
 #ifdef WATER_HOLE_DEBUG
     // a surface under the sea level, seen from above it, with no water drawn over it = a hole in the water
@@ -641,7 +994,9 @@ void main() {
 
         mistCol = mix(mistCol, hazeCol, 0.55);   // mist takes the sky's colour instead of plain grey
         mistCol = mix(vec3(0.004, 0.005, 0.007), mistCol, eyeSky);
-        color = mix(color, mistCol, mist * eyeSky);
+        // only out under the open sky: a glass dome under the lake, a house or a cave (little sky light) stays clear,
+        // or the low valley mist fills it like water. 2026-11-27.
+        color = mix(color, mistCol, mist * eyeSky * smoothstep(0.55, 0.95, eyeSky));
         // mountain cloud: the peaks (Mount Ashen, the mainland ranges) sit in a layer of low cloud.
         // Thicker the higher the ground, and you're inside it when you climb up there.
         float hiP = smoothstep(LOOK_CLOUD_Y_LOW, LOOK_CLOUD_Y_HIGH, worldPos.y), hiC = smoothstep(LOOK_CLOUD_Y_LOW, LOOK_CLOUD_Y_HIGH, cameraPosition.y);
@@ -660,18 +1015,17 @@ void main() {
         // area there often isn't any yet), the world really ends at the normal render distance: fade out there.
         // just after a teleport Distant Horizons' far land is still placed for the old position: don't trust it
         float settle = smoothstep(0.03, 0.25, hearthSettle);
-        // Is Distant Horizons' far land built here? Decided once for the whole frame from 8 spots on screen, not per
-        // pixel: per pixel, an island seen against the sky came out in stripes (fogged where only sky was behind a
-        // column, clear where taller far land happened to be behind it). 2026-11-27.
-        int dhHits = 0;
-        for (int i = 0; i < 8; i++) {
-            vec2 sp = vec2((float(i) + 0.5) / 8.0, 0.30 + 0.40 * fract(float(i) * 0.618));
-            if (texture(dhDepthTex0, sp).r < 1.0) dhHits++;
-        }
-        bool dhGoesOn = (farLand || dhHits >= 2) && settle < 0.5;
-        float edge = dhGoesOn ? max(float(dhRenderDistance), far) : far;
-        float border = dhGoesOn ? smoothstep(edge * (EDGE_FOG_START - 0.2), edge * 0.95, flatDist)
-                                : smoothstep(edge * EDGE_FOG_START, edge * 0.97, flatDist);
+        // Is Distant Horizons' far land built here? Decided for the whole frame (per pixel, an island seen against the
+        // sky came out in stripes, 2026-11-27) - and remembered from frame to frame in colortex3, which composite1
+        // keeps up: it comes on within half a second and goes off only after several, so looking up or down or moving
+        // no longer flips the whole distance between clear and grey fog every frame (Si, 2026-11-29: "flickers like fog").
+        float dhOn = texelFetch(colortex3, ivec2(0), 0).r;
+        if (farLand) dhOn = 1.0;
+        dhOn *= 1.0 - smoothstep(0.25, 0.5, settle);
+        float edgeD = max(float(dhRenderDistance), far);
+        float borderD = smoothstep(edgeD * (EDGE_FOG_START - 0.2), edgeD * 0.95, flatDist);
+        float borderV = smoothstep(far * EDGE_FOG_START, far * 0.97, flatDist);
+        float border = mix(borderV, borderD, dhOn);
     #else
         float edge = far;
         float border = smoothstep(edge * EDGE_FOG_START, edge * 0.97, flatDist);
@@ -712,11 +1066,21 @@ void main() {
         color = mix(color, horizonHaze(viewDir, max(eyeSkyS, 0.35)), smoothstep(0.12, -0.02, dirY) * HORIZON_HAZE);
     }
 #endif
+#if defined BLIZZARDS && !defined NETHER && !defined END
+    // a blizzard: the air fills with snow a few blocks out and the sky turns white-grey
+    float blizzard = blizzardAmount();
+    if (isEyeInWater == 0 && blizzard > 0.001) {
+        float fogDist = depth0 < 0.56 ? 0.0 : (depth0 >= 1.0 && !farLand ? 1e5 : dist);
+        color = blizzardFog(color, fogDist, blizzard);
+    }
+#else
+    float blizzard = 0.0;
+#endif
 #if defined SNOW_PARTICLES && !defined NETHER && !defined END
     // drifting snowflakes, in front of and behind what's nearby (the sky counts as infinitely far)
     if (isEyeInWater == 0) {
         float sceneDist = depth0 < 0.56 ? 0.0 : (depth0 >= 1.0 && !farLand ? 1e6 : dist);
-        color = drawSnow(color, normalize(mat3(gbufferModelViewInverse) * viewDir), sceneDist, snowAmount());
+        color = drawSnow(color, normalize(mat3(gbufferModelViewInverse) * viewDir), sceneDist, snowAmount(), blizzard);
     }
 #endif
     if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
@@ -724,7 +1088,11 @@ void main() {
     // limit very bright pixels (sun sparkles etc.) so the bloom can't turn them into squares
     float lum = luminance(color);
     if (lum > 12.0) color *= 12.0 / lum;
+#ifdef LIGHT_PILLARS
+    outColor = vec4(color, pillarSrc);
+#else
     outColor = vec4(color, 1.0);
+#endif
 }
 
 #endif

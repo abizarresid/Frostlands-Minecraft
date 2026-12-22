@@ -7,6 +7,11 @@
 #define SUN_BRIGHTNESS 1.0      // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
 #define AMBIENT_BRIGHTNESS 1.0  // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
 #define TORCH_BRIGHTNESS 1.0    // [0.5 0.6 0.7 0.8 0.9 1.0 1.1 1.2 1.3 1.4 1.5]
+#define INDOOR_AMBIENT 1.5      // [0.0 0.5 0.75 1.0 1.25 1.5 2.0 3.0]  a soft floor of light in rooms and caves away from the sky, and a longer, gentler reach for block light there (0 = off, the v1.8.4 darkness)
+#define FIRELIGHT_FLICKER             // light from torches, lanterns and fires flickers gently and warms colours a little nearby
+#define FIRELIGHT_STRENGTH 1.0  // [0.5 0.75 1.0 1.5 2.0]
+#define TWINKLE_LIGHTS                // lanterns, sea lanterns, glowstone, lamps, candles, end rods and copper bulbs twinkle softly at night, each at its own pace
+#define TWINKLE_STRENGTH 1.0    // [0.5 0.75 1.0 1.5 2.0]
 #define SHADOW_SOFTNESS 1.0     // [0.5 0.75 1.0 1.5 2.0 3.0]
 #define SHADOWS                       // sun shadows: the biggest single cost (the world is drawn a second time)
 #define SHADOW_SAMPLES 1        // [1 4 8]
@@ -24,6 +29,12 @@ const float shadowDistanceRenderMul = 1.0;
 #define WATER_REFLECTIONS
 #define REAL_WAVES                    // draw the Boats N Waves mod's real waves (the ones boats ride), with whitecaps and surf
 #define WAVE_FOAM 0.75          // [0.0 0.5 0.75 1.0 1.25 1.5]
+#define WATERFALL_FOAM 1.0      // [0.0 0.5 0.75 1.0 1.25 1.5]  white water streaming down waterfalls (0 = clear falls)
+#define WATERFALL_SPEED 7.0     // [4.0 5.5 7.0 9.0 12.0]  how fast the white water streams down, blocks per second
+#define WATERFALL_SHEET               // falls drawn as one flowing sheet: no block-by-block texture, rounded over the lip, ropes of water
+#define WATERFALL_SPLASH 1.0    // [0.0 0.5 1.0 1.5]  white water, churn and ripples where a fall or a step lands in water (0 = off)
+#define WATER_STREAMS                 // moving water (streams, spills, the water running down steps) drawn as one flowing current instead of faceted glass
+#define WATER_JOINS 1           // [0 1 2]  smooth the edges where falls meet pools and lips: 0 = off, 1 = fast (4 samples), 2 = smooth (8 samples)
 //#define BOAT_WAKES                  // the mod's foam trail and wake ridges behind boats (off: they look fake with Hearth's water)
 #define WAVE_QUALITY 0          // [0 1]  0 = Fast (waves worked out per block corner), 1 = Full (every detail per pixel; heavy)
 #define WAVE_RANGE 64.0         // [48.0 64.0 96.0 128.0 192.0 256.0]  how far out the big waves are drawn; past this the sea goes calm (much faster)
@@ -50,6 +61,11 @@ const float shadowDistanceRenderMul = 1.0;
 #define FOG_DENSITY 1.0         // [0.0 0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 //#define GODRAYS                     // sun rays (7 samples on every pixel)
 #define GODRAY_STRENGTH 0.75    // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define GODRAY_SAMPLES 7        // [7 10 16]  sun ray samples per pixel: more = smoother shafts, costs more on every pixel
+#define LIGHT_RAYS                    // shafts of sun or moon light through windows and openings, in a soft dust haze (needs Shadows)
+#define LIGHT_RAYS_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
+#define LIGHT_RAY_SAMPLES 6     // [4 6 8 12 16]  shadow-map samples per pixel along the view: more = smoother shafts, costs more
+#define LIGHT_RAYS_GLASS              // the shafts take the colour of stained glass they pass through
 #define CLOUD_STYLE 1           // [0 1 2]  0 = off, 1 = flat (fast), 2 = 3D (slow)
 #define CLOUD_COVERAGE 0.55     // [0.2 0.3 0.4 0.45 0.5 0.55 0.6 0.7 0.8]
 #define CLOUD_QUALITY 0         // [0 1 2]  3D clouds only: 0 = fast, 1 = balanced, 2 = pretty
@@ -108,5 +124,16 @@ const float shadowDistanceRenderMul = 1.0;
 #define HEAT_SHIMMER                  // the air wobbles above nearby lava
 #define SNOW_PARTICLES                // drifting snowflakes in the air; most in snowy biomes, at night and when it snows
 #define SNOW_AMOUNT 1.0         // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
+#define SNOW_RANGE 16           // [12 16 24 32]  how far out you see snowflakes, in blocks (further costs more)
+//#define RAIN_STREAKS                // the falling lines of rain; snow is not affected
+#define BLIZZARDS                     // when it snows in a snowy biome the wind drives the snow sideways, the air closes in and the sky goes white-grey; a snowy thunderstorm is a whiteout
+#define BLIZZARD_STRENGTH 1.0   // [0.5 0.75 1.0 1.25 1.5]
 #define FROST_EDGES                   // frost creeps in at the screen edges in cold, dark places (strongest at night and in snowy biomes)
 #define FROST_STRENGTH 1.0      // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
+#define FROSTY_BREATH                 // a soft puff of breath at the bottom of the screen every few seconds in cold biomes (quicker and bigger when sprinting)
+#define BREATH_STRENGTH 1.0     // [0.5 0.75 1.0 1.25 1.5 2.0]
+
+// Winter sky
+#define AURORA                        // northern lights: slow green and violet curtains low in the northern sky on clear nights in cold biomes
+#define AURORA_BRIGHTNESS 1.0   // [0.5 0.75 1.0 1.25 1.5 2.0]
+#define AURORA_QUALITY 0        // [0 1 2]  0 = fast (6 layers, a little grainy), 1 = smooth (10), 2 = smoothest (16)
