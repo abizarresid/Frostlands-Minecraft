@@ -554,6 +554,7 @@ void main() {
     } else {
         vec4 albedo = texture(gtexture, texcoord) * glcolor;
         if (albedo.a < 0.02) discard;
+        if (dot(mat3(gbufferModelViewInverse) * viewNormal, playerPos) > 0.0) discard;   // only the side facing you: with Distant Horizons back faces are drawn too, and a pane flickers against its sill
         albedo.rgb = toLinear(albedo.rgb);
         vec3 wn = mat3(gbufferModelViewInverse) * n;
         vec3 lit = computeLighting(albedo.rgb, playerPos, wn, n, lmcoord, blockId, true);

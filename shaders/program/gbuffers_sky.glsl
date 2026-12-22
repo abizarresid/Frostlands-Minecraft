@@ -88,6 +88,9 @@ void main() {
 #elif defined WEATHER
     vec4 c = texture(gtexture, texcoord) * glcolor;
     if (c.a < 0.02) discard;
+#ifndef RAIN_STREAKS
+    if (c.b > c.r * 1.25 + 0.02) discard;   // v1.8.6: no rain streaks (the game's rain is blue, its snow is grey, so snow stays)
+#endif
     outColor = vec4(toLinear(c.rgb) * (getAmbientColor() + 0.15), c.a * 0.45);
 #endif
 }
