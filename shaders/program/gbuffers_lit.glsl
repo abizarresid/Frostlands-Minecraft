@@ -157,6 +157,15 @@ void main() {
 #endif
     if (albedo.a < 0.1) discard;
 
+#if defined ENTITIES || defined HAND
+    // enchantment shimmer: part of the armour's and item's own drawing in 26.3; Iris hands it over (mc_hasGlint, mc_sampleGlint)
+    vec3 shimmer = vec3(0.0);
+    if (mc_hasGlint()) {
+        shimmer = mc_sampleGlint();
+        shimmer *= shimmer;   // as vanilla adds it
+        albedo.rgb = min(albedo.rgb + shimmer, vec3(1.0));
+    }
+#endif
     albedo.rgb = toLinear(albedo.rgb);
 
 #ifdef NO_NORMAL
@@ -235,6 +244,9 @@ void main() {
 #if defined TERRAIN && defined HEAT_SHIMMER
     // hot air over lava within ~40 blocks (further out the shimmer would only be noise)
     if (blockId == ID_LAVA) outExtra = vec4(0.0, 0.0, 1.0 - smoothstep(16.0, 40.0, length(playerPos)), 1.0);
+#endif
+#if defined ENTITIES || defined HAND
+    lit += toLinear(shimmer) * 0.35;   // a little of it shows in the dark
 #endif
     outColor = vec4(lit, albedo.a);
 }
