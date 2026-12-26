@@ -213,6 +213,12 @@ float openSea(vec2 worldXZ) {
 #endif
 }
 
+// Some rivers run into the sea one block above it: a real step in the water. Towards a river the depth is counted from the
+// sea's own level, or that one block turned the step into a dark, square-cornered patch.
+float seaDeep(float deep, float surfaceY, float open) {
+    return deep - clamp(surfaceY - 62.889, 0.0, 1.0) * smoothstep(1.0, 0.9, open);
+}
+
 // The body of that sea: paler over the shallows (light comes back up off the sand) and slowly darker out to deep water,
 // so there is no edge where the bed drops away; and each wave has a lit and a dark side, or it is flat paint from above.
 // wn: the surface's normal in world space.
@@ -322,9 +328,12 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         float weed = floorDepth < 1.0 ? clamp((1.0 - behindTexel.a) / 0.27, 0.0, 1.0) : 0.0;
         float own = mix(bedDepth, deep, smoothstep(1.5, 3.0, abs(bedDepth - deep)));
         deep = mix(deep + 2.0 * weed, mix(own, max(bedDepth, deep), weed), known);
-        murk = seaMurk(playerPos.y + cameraPosition.y, deep, max(waterDepth, deep));
+        float surfaceY = playerPos.y + cameraPosition.y, open = openSea(playerPos.xz + cameraPosition.xz);
+        float extra = max(waterDepth - deep, 0.0);
+        deep = seaDeep(deep, surfaceY, open);
+        murk = seaMurk(surfaceY, deep, deep + extra);
         // not in running streams, not under a roof, and not in rivers and lakes
-        murk *= (1.0 - stream) * smoothstep(0.1, 0.5, skyLight) * openSea(playerPos.xz + cameraPosition.xz);
+        murk *= (1.0 - stream) * smoothstep(0.1, 0.5, skyLight) * open;
         transmit *= 1.0 - murk;
         scatterAmount = mix(scatterAmount, 1.0, murk);
         waterTint = mix(waterTint, seaBody(waterTint, deep, wn), murk);
@@ -725,7 +734,9 @@ vec3 renderFarWater(vec3 floorColor, vec3 viewPos, vec3 floorPos, vec3 viewDir) 
     vec3 absorb, tint; float scatterK;
     waterLook(wpos.y, absorb, tint, scatterK);
     float deep = max(wpos.y - (gbufferModelViewInverse * vec4(floorPos, 1.0)).y - cameraPosition.y, 0.0);
-    float murk = seaMurk(wpos.y, deep, waterDepth) * openSea(wpos.xz);
+    float open = openSea(wpos.xz), extra = max(waterDepth - deep, 0.0);
+    deep = seaDeep(deep, wpos.y, open);
+    float murk = seaMurk(wpos.y, deep, deep + extra) * open;
     tint = mix(tint, seaBody(tint, deep, mat3(gbufferModelViewInverse) * n), murk);
     fresnel = max(fresnel, SEA_SKY * murk);
     vec3 body = floorColor * exp(-absorb * waterDepth) * (1.0 - murk)
