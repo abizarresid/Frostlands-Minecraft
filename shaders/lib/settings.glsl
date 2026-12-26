@@ -45,6 +45,7 @@ const float shadowDistanceRenderMul = 1.0;
 #define WATER_SWELL_HEIGHT 0.35 // [0.15 0.25 0.35 0.5 0.7]
 //#define CAUSTICS
 #define WATER_CLARITY 1.0       // [0.5 0.75 1.0 1.5 2.0 3.0]
+#define RIVER_MURK 0.0          // [0.0 0.25 0.5 0.75 1.0]  how much rivers and lakes at sea level hide their bed: 0 = clear, 1 = like the sea
 #define WATER_STYLE 3           // [0 1 2 3]  0 = clear, 1 = glacial turquoise, 2 = dark forest lake, 3 = auto (sea dark, mountain lakes glacial)
 #define GLACIAL_START 85.0      // [70.0 80.0 85.0 95.0 110.0 130.0]  auto style: water above this height starts turning glacial
 

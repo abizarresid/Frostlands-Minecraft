@@ -775,6 +775,7 @@ vec4 rw_column(ivec2 col, float level) {
 // there are no waves here. Mirrors WaveField.sample: bilinear over column centres = the average
 // of the four columns around the corner.
 float rw_min_depth = 1e4;   // Hearth: set by rw_local_at
+float rw_wide_depth = 0.0;  // Hearth: the depth averaged over the 12 columns round the corner that hold water; set there too
 
 bool rw_local_at(vec3 scene_pos, float level, out RwLocal l) {
 	l = rw_local(vec4(0.0), 0.0, 0.0, 0.0, vec2(0.0));
@@ -791,14 +792,14 @@ bool rw_local_at(vec3 scene_pos, float level, out RwLocal l) {
 	if (f.a < 0.01) return false;
 
 	// Shore distance at the neighbouring corners, for its gradient
-	float a01 = rw_column(corner + ivec2(-1, -2), level).a;
-	float a02 = rw_column(corner + ivec2(0, -2), level).a;
-	float a10 = rw_column(corner + ivec2(-2, -1), level).a;
-	float a13 = rw_column(corner + ivec2(1, -1), level).a;
-	float a20 = rw_column(corner + ivec2(-2, 0), level).a;
-	float a23 = rw_column(corner + ivec2(1, 0), level).a;
-	float a31 = rw_column(corner + ivec2(-1, 1), level).a;
-	float a32 = rw_column(corner + ivec2(0, 1), level).a;
+	vec4 b01 = rw_column(corner + ivec2(-1, -2), level); float a01 = b01.a;
+	vec4 b02 = rw_column(corner + ivec2(0, -2), level); float a02 = b02.a;
+	vec4 b10 = rw_column(corner + ivec2(-2, -1), level); float a10 = b10.a;
+	vec4 b13 = rw_column(corner + ivec2(1, -1), level); float a13 = b13.a;
+	vec4 b20 = rw_column(corner + ivec2(-2, 0), level); float a20 = b20.a;
+	vec4 b23 = rw_column(corner + ivec2(1, 0), level); float a23 = b23.a;
+	vec4 b31 = rw_column(corner + ivec2(-1, 1), level); float a31 = b31.a;
+	vec4 b32 = rw_column(corner + ivec2(0, 1), level); float a32 = b32.a;
 	float sx1 = 0.25 * (c21.a + a13 + c22.a + a23);
 	float sx0 = 0.25 * (a10 + c11.a + a20 + c12.a);
 	float sz1 = 0.25 * (c12.a + c22.a + a31 + a32);
@@ -806,6 +807,8 @@ bool rw_local_at(vec3 scene_pos, float level, out RwLocal l) {
 	float rogue = rw_rogue(scene_pos.xz + rw_cam.xy - rw_group_s.xy);
 	l = rw_local(f, extra.x, extra.y, rogue, 0.5 * vec2(sx1 - sx0, sz1 - sz0));
 	rw_min_depth = min(min(c11.b, c21.b), min(c12.b, c22.b));   // Hearth: the shallowest of the 4 columns (l.depth is their average)
+	rw_wide_depth = (c11.b + c21.b + c12.b + c22.b + b01.b + b02.b + b10.b + b13.b + b20.b + b23.b + b31.b + b32.b)
+		/ max(step(1e-4, c11.a) + step(1e-4, c21.a) + step(1e-4, c12.a) + step(1e-4, c22.a) + step(1e-4, b01.a) + step(1e-4, b02.a) + step(1e-4, b10.a) + step(1e-4, b13.a) + step(1e-4, b20.a) + step(1e-4, b23.a) + step(1e-4, b31.a) + step(1e-4, b32.a), 1.0);
 
 	// Uneven surf: peaks and flat sections along the shore, sets of bigger rollers with lulls
 	// between, and bent crests (mirrors WaveModel.local)

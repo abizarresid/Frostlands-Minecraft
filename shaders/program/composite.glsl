@@ -82,6 +82,7 @@ uniform sampler2D colortex1;
 uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite1)
 uniform sampler2D colortex2;   // r: whitecaps and surf, g: falls: strand field / surfaces: a fall lands here (gbuffers_water), b: lava heat (gbuffers_terrain)
 uniform sampler2D depthtex0;
+uniform sampler2D seaMap;        // 1 = open sea, 0 = river or lake (shaders.properties, openSea)
 uniform sampler2D depthtex1;
 uniform float hearthSettle;      // 1 just after a teleport, fading to 0 (shaders.properties)
 #ifdef DISTANT_HORIZONS
@@ -185,6 +186,42 @@ void waterLook(float surfaceY, out vec3 absorb, out vec3 tint, out float scatter
     scatterK /= WATER_CLARITY;
 }
 
+// The sea hides its bed, near and far alike. Looking down, water mirrors only 2% of the sky: over a sunlit sandy bed that
+// is nothing, so the shallows used to look like bare ground painted green, beside a dark and moving sea.
+// deep: blocks of water straight down, path: along the view. Returns how much of the bed is hidden (0..1): a clear edge
+// one block deep at the shore, half at two, shut from three. Mostly measured down, so the sea doesn't open into a window at
+// your feet. Lakes and rivers above the sea keep their clear water.
+float seaLevel(float surfaceY) {
+    return smoothstep(60.0, 62.0, surfaceY) * (1.0 - smoothstep(64.0, 68.0, surfaceY));   // (nor pools in caves and cellars)
+}
+float seaMurk(float surfaceY, float deep, float path) {
+    return smoothstep(0.6, 3.6, deep + 0.15 * max(path - deep, 0.0)) * seaLevel(surfaceY);
+}
+
+// Rivers and lakes at the height of the sea stay clear, so you see their bed. How much the water here is open sea (1) and not
+// a river or a lake (0) comes from a map of the Frostlands (textures/sea_map.png, 12 blocks a pixel, x and z -7500 to
+// 7500; sea beyond it), which changes over a hundred blocks and more through a river's mouth: the same answer near and far.
+float openSea(vec2 worldXZ) {
+#if defined NETHER || defined END
+    return 1.0;
+#else
+    return RIVER_MURK > 0.999 ? 1.0 : mix(smoothstep(0.05, 0.95, texture(seaMap, worldXZ / 15000.0 + 0.5).r), 1.0, RIVER_MURK);
+#endif
+}
+
+// The body of that sea: paler over the shallows (light comes back up off the sand) and slowly darker out to deep water,
+// so there is no edge where the bed drops away; and each wave has a lit and a dark side, or it is flat paint from above.
+// wn: the surface's normal in world space.
+vec3 seaBody(vec3 tint, float deep, vec3 wn) {
+    float storm = clamp(rw_params0.z, 0.0, 1.0);
+    vec3 c = mix(vec3(0.016, 0.052, 0.050) * (1.0 - 0.6 * storm), tint, smoothstep(1.0, 9.0, deep));
+    vec3 L = mat3(gbufferModelViewInverse) * shadowLightPosition;
+    float side = dot(wn.xz, normalize(L.xz + vec2(1e-3)));
+    return c * (1.0 + clamp(side * 4.0, -0.6, 0.9));
+}
+// a rough sea seen from above still shows some sky
+const float SEA_SKY = 0.055;
+
 // GGX highlight for the sun on the water
 float sunGlint(vec3 n, vec3 V, vec3 L, float roughness, float maxGlint) {
     vec3 H = normalize(L - V);
@@ -216,7 +253,8 @@ vec3 waterMinLight(float skyLight) {
 // stream: 0..1, how much this pixel is a running stream (Flowing Streams; 0 on still water and on falling sheets)
 // fall: on a falling sheet (from fallShape): x how far below the top of the fall (blocks), y how thin (its outer edges),
 // z the glow of white water and spray at its foot, w the strand field; on a surface: x how close a fall lands (mist)
-vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir, float dist, float foam, float stream, vec4 fall) {
+// bedDepth: how deep the sea is here down to its bed, whatever stands in it; 0 = not known
+vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir, float dist, float foam, float stream, vec4 fall, float bedDepth) {
     bool top = data.a > 0.5;
     float skyLight = top ? (data.a - 0.6) / 0.4 : (data.a - 0.15) / 0.3;
     skyLight = clamp(skyLight, 0.0, 1.0);
@@ -247,7 +285,8 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         float okWater = smoothstep(0.1, 0.3, texture(colortex1, bent).a);
         refrUV = mix(texcoord, bent, okDepth * okWater);
     }
-    vec3 refracted = texture(colortex0, refrUV).rgb;
+    vec4 behindTexel = texture(colortex0, refrUV);
+    vec3 refracted = behindTexel.rgb;
     float floorDepth = texture(depthtex1, refrUV).r;
     vec3 floorView = screenToView(refrUV, floorDepth);
     float waterDepth = floorDepth >= 1.0 ? 64.0 : distance(floorView, viewPos);
@@ -268,6 +307,24 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     waterLook(playerPos.y + cameraPosition.y, absorb, waterTint, scatterK);
     float scatterAmount = 1.0 - exp(-waterDepth * scatterK);
     vec3 transmit = exp(-absorb * waterDepth);
+    float murk = 0.0;
+    if (top && wn.y > 0.0) {   // (seen from above only: from below you look out through it)
+        float deep = floorDepth >= 1.0 ? 64.0 : max(playerPos.y - (gbufferModelViewInverse * vec4(floorView, 1.0)).y, 0.0);
+        // The bed takes the sea's smooth depth, so its steps don't cut the water into light and dark patches. That is known only
+        // where the waves are drawn: handed over to the measured depth before they end. Whatever stands clear of the bed (a
+        // shark, a swimmer, a hull) takes its own depth and stays readable near the surface. Seagrass and kelp (marked by
+        // gbuffers_lit) reach up out of a hidden bed, so they are hidden as deep as the bed is.
+        float known = bedDepth > 0.0 ? 1.0 - smoothstep(WAVE_RANGE * 0.6, WAVE_RANGE * 0.92, dist) : 0.0;
+        float weed = floorDepth < 1.0 ? clamp((1.0 - behindTexel.a) / 0.27, 0.0, 1.0) : 0.0;
+        float own = mix(bedDepth, deep, smoothstep(1.5, 3.0, abs(bedDepth - deep)));
+        deep = mix(deep + 2.0 * weed, mix(own, max(bedDepth, deep), weed), known);
+        murk = seaMurk(playerPos.y + cameraPosition.y, deep, max(waterDepth, deep));
+        // not in running streams, not under a roof, and not in rivers and lakes
+        murk *= (1.0 - stream) * smoothstep(0.1, 0.5, skyLight) * openSea(playerPos.xz + cameraPosition.xz);
+        transmit *= 1.0 - murk;
+        scatterAmount = mix(scatterAmount, 1.0, murk);
+        waterTint = mix(waterTint, seaBody(waterTint, deep, wn), murk);
+    }
     vec3 scatterCol = waterTint *
         (getAmbientColor() * skyLight * skyLight * 2.4 + sunCol * surfShadow * 0.35 + getTorchLight(blockLight) * 0.3 + 0.01);
     vec3 body = refracted * transmit + scatterCol * scatterAmount;
@@ -285,9 +342,13 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     // --- reflection
     float cosTheta = clamp(dot(-viewDir, n), 0.0, 1.0);
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosTheta, 5.0);
+    float mirror = fresnel;   // (clouds and the reflection trace only where it really mirrors: SEA_SKY alone doesn't pay for them)
+    fresnel = max(fresnel, SEA_SKY * murk);
     vec3 R = reflect(viewDir, n);
     // clouds in the reflection only where the reflection actually shows (glancing angles), drawn the cheap way
-    vec4 reflClouds = fresnel > 0.05 ? getReflectedClouds(R) : vec4(0.0, 0.0, 0.0, 1.0);
+    // (they fade in: switched on at one angle they drew a hard ring on the sea around you)
+    float mirrorIn = mix(1.0, smoothstep(0.05, 0.16, mirror), seaLevel(playerPos.y + cameraPosition.y));
+    vec4 reflClouds = mirror > 0.05 ? mix(vec4(0.0, 0.0, 0.0, 1.0), getReflectedClouds(R), mirrorIn) : vec4(0.0, 0.0, 0.0, 1.0);
     vec3 reflection = (getSkyColor(R) * reflClouds.a + reflClouds.rgb) * (skyLight * skyLight * 0.95 + 0.05);
 #ifdef WATER_REFLECTIONS
     vec2 hitUV;
@@ -295,11 +356,11 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     float rUp = (mat3(gbufferModelViewInverse) * R).y;
     // (v1.8.5: not on falling sheets or thick white water, which scatter instead of mirroring: the crisp reflected
     //  trees on frothy water looked fake, and those pixels skip the ray march)
-    if (top && foam < 0.75 && dist < 48.0 && fresnel > 0.05 && rUp > 0.02 && traceReflection(viewPos, R, noise, hitUV)) {
+    if (top && foam < 0.75 && dist < 48.0 && mirror > 0.05 && rUp > 0.02 && traceReflection(viewPos, R, noise, hitUV)) {
         // a hit on something under the water surface isn't a reflection: ignore it (those flashed in and out)
         bool underwater = texture(depthtex0, hitUV).r < texture(depthtex1, hitUV).r - 1e-5;
         vec2 edge = smoothstep(0.0, 0.08, hitUV) * smoothstep(1.0, 0.92, hitUV);
-        if (!underwater) reflection = mix(reflection, texture(colortex0, hitUV).rgb, edge.x * edge.y * smoothstep(0.02, 0.10, rUp) * (1.0 - 0.6 * stream));
+        if (!underwater) reflection = mix(reflection, texture(colortex0, hitUV).rgb, edge.x * edge.y * smoothstep(0.02, 0.10, rUp) * mirrorIn * (1.0 - 0.6 * stream));
     }
 #endif
 
@@ -658,9 +719,13 @@ vec3 renderFarWater(vec3 floorColor, vec3 viewPos, vec3 floorPos, vec3 viewDir) 
     vec3 reflection = (getSkyColor(R) * rc.a + rc.rgb) * max(eyeSky, 0.3);
     float waterDepth = distance(viewPos, floorPos);
     vec3 absorb, tint; float scatterK;
-    waterLook((gbufferModelViewInverse * vec4(viewPos, 1.0)).y + cameraPosition.y, absorb, tint, scatterK);
-    vec3 body = floorColor * exp(-absorb * waterDepth)
-              + tint * (getAmbientColor() * 2.4 + getDirectLightColor() * 0.35) * (1.0 - exp(-waterDepth * 0.4));
+    waterLook(wpos.y, absorb, tint, scatterK);
+    float deep = max(wpos.y - (gbufferModelViewInverse * vec4(floorPos, 1.0)).y - cameraPosition.y, 0.0);
+    float murk = seaMurk(wpos.y, deep, waterDepth) * openSea(wpos.xz);
+    tint = mix(tint, seaBody(tint, deep, mat3(gbufferModelViewInverse) * n), murk);
+    fresnel = max(fresnel, SEA_SKY * murk);
+    vec3 body = floorColor * exp(-absorb * waterDepth) * (1.0 - murk)
+              + tint * (getAmbientColor() * 2.4 + getDirectLightColor() * 0.35) * mix(1.0 - exp(-waterDepth * 0.4), 1.0, murk);
     return mix(body, reflection, fresnel);
 }
 #endif
@@ -863,8 +928,23 @@ void main() {
             float dh1 = texture(dhDepthTex1, texcoord).r;
             // (the wave mod flips isEyeInWater as waves pass your head while you swim: keep painting the far sea
             //  whenever your eyes are above sea level, or it flickers to the bare sea floor)
-            if (dh1 > dh0 && (isEyeInWater == 0 || cameraPosition.y > 62.6))
-                color = renderFarWater(color, viewPos, dhScreenToView(texcoord, dh1), normalize(viewPos));
+            if (isEyeInWater == 0 || cameraPosition.y > 62.6) {
+                if (dh1 > dh0) color = renderFarWater(color, viewPos, dhScreenToView(texcoord, dh1), normalize(viewPos));
+            #if !defined NETHER && !defined END
+                else {
+                    // far sea bed with no water drawn in front of it: you look in under the edge of the far sea, through a
+                    // hole where nothing is built yet (chunks still loading, or sea nobody has sailed). Put the sea there.
+                    const float SEA = 62.889;
+                    vec3 bed = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+                    float down = cameraPosition.y - SEA;
+                    if (down > 0.2 && bed.y < -down - 0.6 && bed.y + cameraPosition.y > 16.0) {   // (lower than any sea bed: a pit)
+                        vec3 floorPos = viewPos;
+                        viewPos *= down / -bed.y;
+                        color = renderFarWater(color, viewPos, floorPos, normalize(viewPos));
+                    }
+                }
+            #endif
+            }
         }
     }
 #endif
@@ -923,7 +1003,7 @@ void main() {
     #if WATER_JOINS > 0
         if (extra.a > 0.5 && dist < 64.0) waterJoins(data, extra.r, viewPos, depth0, dist, stream);
     #endif
-        color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r, stream, fall);
+        color = renderWater(color, data, depth0, viewPos, viewDir, dist, extra.r, stream, fall, extra.a > 0.5 ? 0.0 : extra.a / 0.49 * 8.0);
     }
 #ifdef WATERFALL_SHEET
     else if (isWater && isEyeInWater == 1 && data.a <= 0.5 && extra.r > 0.0) {

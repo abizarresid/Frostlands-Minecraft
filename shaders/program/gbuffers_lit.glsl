@@ -67,6 +67,13 @@ void main() {
     // kelp and seagrass: only the TOP of each plant block bends down under a passing trough, never below the
     // block's own bottom (it used to fold through itself and flicker), and only where the drawn sea has waves
     if (blockId == ID_WATER_PLANT && gl_MultiTexCoord0.t < mc_midTexCoord.t) {
+        // kelp that fills the top block of the sea is a full block tall, the water only 0.89: its tips stood out of the calm
+        // sea past the waves as green specks
+        float tip = restPos.y + cameraPosition.y;
+        if (abs(tip - 62.95) < 0.12) {
+            playerPos.y -= tip - 62.70;
+            viewPos = gbufferModelView * vec4(playerPos, 1.0);
+        }
         float d = length(restPos.xz);
         if (d < WAVE_RANGE) {
             float fade = smoothstep(WAVE_RANGE, WAVE_RANGE * 0.7, d);   // same fade as the water surface
@@ -237,6 +244,9 @@ void main() {
     if (blockId == ID_LAVA) outExtra = vec4(0.0, 0.0, 1.0 - smoothstep(16.0, 40.0, length(playerPos)), 1.0);
 #endif
     outColor = vec4(lit, albedo.a);
+#ifdef TERRAIN
+    if (blockId == ID_WATER_PLANT) outColor.a = 0.73;   // marks seagrass and kelp for composite: they go with the sea bed
+#endif
 }
 
 #endif

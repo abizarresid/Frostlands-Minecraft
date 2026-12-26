@@ -113,6 +113,7 @@ void main() {
                 rwFoam = (WAVE_FOAM > 0.0 && d < foamR) ? rw_foam(sp.xz, rwl, rws) * WAVE_FOAM * smoothstep(foamR, foamR * 0.7, d) : 0.0;
                 if (!(rwFoam >= 0.0 && rwFoam < 100.0)) rwFoam = 0.0;   // NaN-proof
                 rwV2.x = 1.0;   // marks "the mod's waves are here"
+                rwV2.y = rw_wide_depth;   // (where rw_pack puts the depth; smoother, for the look of the shallows)
             }
         }
     #else
@@ -549,8 +550,10 @@ void main() {
         // only a real "from below" when the surface is above your eyes: tilted wave faces seen at a grazing angle
         // from above can also face away from the camera, and used to paint dark boxes over swimmers
         bool belowSurface = isTop && !gl_FrontFacing && playerPos.y > -0.05;
-        // a: 0 = still water; moving water 0.51 .. 1, rising with how much it's drawn as a running stream
-        outFoam = vec4(outFoam.r, belowSurface ? 0.0 : clamp(gOut, 0.0, 1.0), 0.0, flowFlag > 0.0 ? 0.51 + 0.49 * clamp(streamW, 0.0, 1.0) : 0.0);
+        // a: still water 0 .. 0.49, how deep the sea is here (8 blocks and more = 0.49; 0 = not known);
+        // moving water 0.51 .. 1, rising with how much it's drawn as a running stream
+        float bedDepth = rwHere ? 0.49 * clamp(rwV2.y / 8.0, 0.0, 1.0) : 0.0;
+        outFoam = vec4(outFoam.r, belowSurface ? 0.0 : clamp(gOut, 0.0, 1.0), 0.0, flowFlag > 0.0 ? 0.51 + 0.49 * clamp(streamW, 0.0, 1.0) : bedDepth);
     } else {
         vec4 albedo = texture(gtexture, texcoord) * glcolor;
         if (albedo.a < 0.02) discard;
@@ -564,6 +567,8 @@ void main() {
             float iceFresnel;
             lit = iceShine(lit, mat3(gbufferModelView) * playerPos, n, playerPos + cameraPosition, lmcoord, iceFresnel);
             albedo.a = mix(albedo.a, 1.0, iceFresnel * 0.55);
+            // ice on the sea: whitened, or it is a window onto the bed that the water beside it hides
+            if (wn.y > 0.5 && abs(playerPos.y + cameraPosition.y - 63.0) < 0.2) albedo.a = max(albedo.a, 0.85 * smoothstep(0.1, 0.5, lmcoord.y));
         }
     #endif
         outColor = vec4(lit, albedo.a);
