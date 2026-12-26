@@ -10,6 +10,9 @@ const bool colortex2Clear = true;
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 const int colortex3Format = R16F;        // texel (0,0): is Distant Horizons' far land on? (smoothed over time, composite1)
 const bool colortex3Clear = false;
+const int colortex5Format = R11F_G11F_B10F;   // light added in front of the scene (gbuffers_simple, ADDED_LIGHT)
+const bool colortex5Clear = true;
+const vec4 colortex5ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 */
 #include "/lib/settings.glsl"
 // Per-style fog/mist/cloud scales (Classic = all identity)
@@ -81,6 +84,7 @@ uniform vec4 rw_params0;      // Realistic Waves sea state (z: storm 0-1); 0 wit
 uniform sampler2D colortex1;
 uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite1)
 uniform sampler2D colortex2;   // r: whitecaps and surf, g: falls: strand field / surfaces: a fall lands here (gbuffers_water), b: lava heat (gbuffers_terrain)
+uniform sampler2D colortex5;   // light added in front of the scene: beams, lamps, eyes
 uniform sampler2D depthtex0;
 uniform sampler2D seaMap;        // 1 = open sea, 0 = river or lake (shaders.properties, openSea)
 uniform sampler2D depthtex1;
@@ -1146,6 +1150,7 @@ void main() {
         color = mix(color, horizonHaze(viewDir, max(eyeSkyS, 0.35)), smoothstep(0.12, -0.02, dirY) * HORIZON_HAZE);
     }
 #endif
+    if (isEyeInWater == 0) color += texture(colortex5, texcoord).rgb;   // over the painted water and the haze
 #if defined BLIZZARDS && !defined NETHER && !defined END
     // a blizzard: the air fills with snow a few blocks out and the sky turns white-grey
     float blizzard = blizzardAmount();
