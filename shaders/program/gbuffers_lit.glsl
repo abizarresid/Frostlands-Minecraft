@@ -124,41 +124,27 @@ in vec3 snowPos;
 #include "/lib/shadows.glsl"
 #endif
 #include "/lib/lighting.glsl"
+#if defined TERRAIN && defined LAVA_GLOW
+#include "/lib/lava.glsl"
+#endif
 #if defined TERRAIN && (defined ICE_SHINE || defined SNOW_COVER)
 #include "/lib/winter.glsl"
 #endif
 
-#if defined TERRAIN && defined HEAT_SHIMMER
+#if defined TERRAIN && defined HAS_HEAT
 /* RENDERTARGETS: 0,2 */
 layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outExtra;   // colortex2 b: lava heat, for the shimmer in composite (water writes r and g later)
+layout(location = 1) out vec4 outExtra;   // colortex2 b: heat of lava and fire, g: its distance/64 times b (water writes r and g later, with b = 0)
 #else
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
 #endif
 
 void main() {
-#if defined TERRAIN && defined HEAT_SHIMMER
+#if defined TERRAIN && defined HAS_HEAT
     outExtra = vec4(0.0);
 #endif
-#if defined TERRAIN && defined LAVA_GLOW
-    // lava: the vanilla texture slowly churns and flows (sampled inside its own atlas tile, so nothing bleeds in)
-    vec4 albedo;
-    vec2 tdx = dFdx(texcoord), tdy = dFdy(texcoord);
-    if (blockId == ID_LAVA) {
-        vec3 lw = playerPos + cameraPosition;
-        vec2 lp = vec2(lw.x + lw.y * 0.7, lw.z - lw.y * 0.7) * 0.55;
-        float lt = frameTimeCounter;
-        vec2 flow = vec2(valueNoise(lp + vec2(lt * 0.16, lt * 0.05)), valueNoise(lp * 1.3 - vec2(lt * 0.11, -lt * 0.08) + 5.3)) - 0.5;
-        vec2 lSize = max(tileBounds.zw, vec2(1e-6));
-        vec2 lLocal = fract((texcoord - tileBounds.xy) / lSize + flow * 0.10 + vec2(lt * 0.010, lt * 0.006));
-        albedo = textureGrad(gtexture, tileBounds.xy + lLocal * lSize, tdx, tdy) * glcolor;
-    } else {
-        albedo = texture(gtexture, texcoord) * glcolor;
-    }
-#else
     vec4 albedo = texture(gtexture, texcoord) * glcolor;
-#endif
 #ifdef ENTITIES
     albedo.rgb = mix(albedo.rgb, entityColor.rgb, entityColor.a);
 #endif
@@ -241,6 +227,25 @@ void main() {
 #endif
 
     vec3 lit = computeLighting(albedo.rgb, playerPos, wn, n, lmcoord, blockId, hasNormal, snowOver);
+#ifdef TERRAIN
+    #ifdef LAVA_GLOW
+    float pixelBlocks = max(length(dFdx(playerPos)), length(dFdy(playerPos)));
+    if (blockId == ID_LAVA) {
+        lit = lavaSurface(playerPos + cameraPosition, geoWn, pixelBlocks, albedo.rgb, frameTimeCounter);
+        // where the sky reaches it the eye has closed down, so it glows harder, its crust never black (a lone block of
+        // lava by day would look dead)
+        float open = smoothstep(0.25, 0.85, lmcoord.y);
+        lit = max(lit, LAVA_AVG_POOL * 1.3 * open) * mix(1.0, 1.8, open);
+    }
+    #endif
+    #ifdef WARM_POOLS
+    // old stone under ground: deeper corners, from the block's own ambient occlusion (tinted blocks can't tell it from
+    // their tint, and lights keep their glow)
+    if (blockId != ID_LAVA && blockId != ID_EMISSIVE && blockId != ID_FIRE && blockId != ID_TWINKLE
+        && max(max(glcolor.r, glcolor.g), glcolor.b) - min(min(glcolor.r, glcolor.g), glcolor.b) < 0.02)
+        lit *= mix(1.0, glcolor.g, 0.55 * underGround(lmcoord.y));
+    #endif
+#endif
 #if defined TERRAIN && defined ICE_SHINE
     if (blockId == ID_ICE) {
         // packed and blue ice (solid): glassy and frosty on top of the vanilla texture
@@ -248,9 +253,13 @@ void main() {
         lit = iceShine(lit, mat3(gbufferModelView) * playerPos, n, playerPos + cameraPosition, lmcoord, iceFresnel);
     }
 #endif
-#if defined TERRAIN && defined HEAT_SHIMMER
-    // hot air over lava within ~40 blocks (further out the shimmer would only be noise)
-    if (blockId == ID_LAVA) outExtra = vec4(0.0, 0.0, 1.0 - smoothstep(16.0, 40.0, length(playerPos)), 1.0);
+#if defined TERRAIN && defined HAS_HEAT
+    // where it is hot, for composite (shimmer, haze, embers): lava, and fire and campfires a little less, near enough
+    if (blockId == ID_LAVA || blockId == ID_FIRE) {
+        float d = length(playerPos);
+        float heat = blockId == ID_LAVA ? 1.0 - smoothstep(24.0, 60.0, d) : 0.85 * (1.0 - smoothstep(12.0, 36.0, d));
+        if (heat > 0.025) outExtra = vec4(0.0, clamp(d / 64.0, 0.0, 1.0) * heat, heat, 1.0);
+    }
 #endif
 #if defined ENTITIES || defined HAND
     lit += toLinear(shimmer) * 0.35;   // a little of it shows in the dark

@@ -243,7 +243,16 @@ option.UNDERWATER_WOBBLE=Underwater Wobble
 option.UNDERWATER_WOBBLE.comment=A gentle wobble of the view while you swim.
 
 screen.WINTER=Winter Details
-screen.WINTER.comment=Screen frost and breath strength, glassy ice and hot lava.
+screen.WINTER.comment=Screen frost and breath strength, and glassy ice.
+screen.FIRE=Fire and Lava
+screen.FIRE.comment=Lava, heat, sparks and firelight under ground.
+option.EMBERS=Embers
+option.EMBERS.comment=A few drifting sparks above lava and fire, under ground.
+option.LAVA_AIR=Lava Light in the Air
+option.LAVA_AIR.comment=Under ground: lava warms the walls near it, with a thin haze and soft rising light above it.
+option.WARM_POOLS=Warm Light Pools
+option.WARM_POOLS.comment=Under ground: deep warm light close to fire and lava, plainer light further off, darker between, and more shape to ledges and stone. Rooms with daylight and everything outdoors are unchanged.
+option.WARM_POOLS_STRENGTH=Light Pool Depth
 option.AURORA=Northern Lights
 option.AURORA.comment=Slow green and violet curtains low in the northern sky on clear nights in snowy biomes. Gone in daylight, rain and mild biomes. Costs only on night sky pixels.
 option.AURORA_BRIGHTNESS=Northern Lights Brightness
@@ -271,9 +280,9 @@ option.BREATH_STRENGTH=Breath Strength
 option.ICE_SHINE=Glassy Ice
 option.ICE_SHINE.comment=Ice, packed ice and blue ice get sky reflections, a soft highlight, frosted patches and sparkles.
 option.LAVA_GLOW=Hot Lava
-option.LAVA_GLOW.comment=Lava glows hotter, pulses gently and its surface slowly flows.
+option.LAVA_GLOW.comment=A slow crust of dark plates with bright seams and open melt; falls of lava pour.
 option.HEAT_SHIMMER=Heat Shimmer
-option.HEAT_SHIMMER.comment=The air wobbles above lava within about 40 blocks.
+option.HEAT_SHIMMER.comment=The air wobbles gently above lava and fire within about 40 blocks.
 
 # v1.8.5: menu screens and Light Rays
 screen.MOOD=Look & Mood

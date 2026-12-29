@@ -121,8 +121,15 @@ const float shadowDistanceRenderMul = 1.0;
 
 // Ice, lava, snow and frost
 #define ICE_SHINE                     // ice, packed ice and blue ice look glassy and frosty: sky reflections, a soft highlight, sparkles
-#define LAVA_GLOW                     // lava glows hotter and its surface slowly flows and churns
-#define HEAT_SHIMMER                  // the air wobbles above nearby lava
+#define LAVA_GLOW                     // lava: a slow crust of dark plates with bright cracks; falls of lava pour
+#define HEAT_SHIMMER                  // the air wobbles above nearby lava and fire
+#define EMBERS                        // a few drifting sparks above lava and fire, under ground
+#define LAVA_AIR                      // under ground: lava warms the walls near it, a thin haze and soft rising light above it
+#define WARM_POOLS                    // under ground: warm pools of firelight with deeper shadows between
+#define WARM_POOLS_STRENGTH 1.0 // [0.5 0.75 1.0 1.25 1.5]
+#if defined HEAT_SHIMMER || defined EMBERS || defined LAVA_AIR
+    #define HAS_HEAT                  // terrain notes where lava and fire are (colortex2), for composite
+#endif
 #define SNOW_PARTICLES                // drifting snowflakes in the air; most in snowy biomes, at night and when it snows
 #define SNOW_AMOUNT 1.0         // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 #define SNOW_RANGE 16           // [12 16 24 32]  how far out you see snowflakes, in blocks (further costs more)

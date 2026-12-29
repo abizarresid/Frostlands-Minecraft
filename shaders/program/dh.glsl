@@ -39,6 +39,9 @@ flat in int materialId;
 #include "/lib/sky.glsl"
 #include "/lib/shadows.glsl"
 #include "/lib/lighting.glsl"
+#ifdef LAVA_GLOW
+#include "/lib/lava.glsl"
+#endif
 #endif
 
 /* RENDERTARGETS: 0 */
@@ -59,6 +62,10 @@ void main() {
     vec3 wn = mat3(gbufferModelViewInverse) * n;
     int id = (materialId == DH_BLOCK_LEAVES) ? ID_LEAVES : 0;
     outColor = vec4(computeLighting(albedo, playerPos, wn, n, lmcoord, id, true), 1.0);
+    #ifdef LAVA_GLOW
+    // far lava: the average of the near lava's surface, so there is no seam where the far land begins
+    if (materialId == DH_BLOCK_LAVA) outColor.rgb = abs(wn.y) < 0.5 ? LAVA_AVG_FALL : LAVA_AVG_POOL;
+    #endif
 #else
     outColor = vec4(0.0);   // far water: painted in composite
 #endif

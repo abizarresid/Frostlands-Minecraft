@@ -5,7 +5,7 @@ const int colortex0Format = RGBA16F;
 const int colortex1Format = RGBA16;
 const bool colortex1Clear = true;
 const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
-const int colortex2Format = RGBA8;
+const int colortex2Format = RGBA16;     // 16 bit: faint heat and its distance survive the mip levels
 const bool colortex2Clear = true;
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 const int colortex3Format = R16F;        // texel (0,0): is Distant Horizons' far land on? (smoothed over time, composite1)
@@ -83,7 +83,11 @@ uniform sampler2D colortex0;
 uniform vec4 rw_params0;      // Realistic Waves sea state (z: storm 0-1); 0 without the mod
 uniform sampler2D colortex1;
 uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite1)
-uniform sampler2D colortex2;   // r: whitecaps and surf, g: falls: strand field / surfaces: a fall lands here (gbuffers_water), b: lava heat (gbuffers_terrain)
+uniform sampler2D colortex2;   // r: whitecaps and surf, g: falls: strand field / surfaces: a fall lands here (gbuffers_water), b: heat of lava and fire,
+                               // with its distance in g (gbuffers_terrain)
+#ifdef HAS_HEAT
+const bool colortex2MipmapEnabled = true;   // blurred heat, for the warm light, haze and embers around lava (lib/heat.glsl)
+#endif
 uniform sampler2D colortex5;   // light added in front of the scene: beams, lamps, eyes
 uniform sampler2D depthtex0;
 uniform sampler2D seaMap;        // 1 = open sea, 0 = river or lake (shaders.properties, openSea)
@@ -103,6 +107,9 @@ in vec2 texcoord;
 #include "/lib/lighting.glsl"
 #include "/lib/water.glsl"
 #include "/lib/winter.glsl"
+#ifdef HAS_HEAT
+#include "/lib/heat.glsl"
+#endif
 
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 outColor;
@@ -909,21 +916,13 @@ void main() {
                         cos(texcoord.x * 7.0 + tw * 1.3) + 0.5 * cos(texcoord.x * 19.0 + tw * 2.1)) * 0.0012;
     }
 #endif
+#ifdef HAS_HEAT
+    vec4 upS = screenUp(texcoord);
+#endif
 #ifdef HEAT_SHIMMER
-    if (depth0 >= 0.56 && isEyeInWater == 0) {
-        // the hot air rises: a pixel shimmers if there's lava on it or a little below it on screen
-        float heat = texture(colortex2, texcoord).b;
-        heat = max(heat, texture(colortex2, texcoord - vec2(0.0, 0.03)).b * 0.8);
-        heat = max(heat, texture(colortex2, texcoord - vec2(0.0, 0.07)).b * 0.45);
-    #ifdef NETHER
-        heat *= 0.5;   // whole lava seas: keep it gentle
-    #endif
-        if (heat > 0.004) {
-            vec2 hp = texcoord * vec2(viewWidth / viewHeight, 1.0) * 22.0;
-            float th = frameTimeCounter;
-            vec2 wob = vec2(sin(hp.y * 1.7 - th * 5.0 + sin(hp.x * 1.3)), cos(hp.x * 1.1 - th * 4.1 + sin(hp.y * 0.9)));
-            colorUV += wob * 0.0022 * heat;
-        }
+    if (isEyeInWater == 0 && depth0 >= 0.56) {
+        vec3 hv = screenToView(texcoord, depth0);
+        colorUV = heatShimmer(texcoord, colorUV, depth0, depth0 >= 1.0 ? 1e4 : length(hv), mat3(gbufferModelViewInverse) * normalize(hv), upS);
     }
 #endif
     colorUV = clamp(colorUV, 0.0005, 0.9995);
@@ -1159,6 +1158,22 @@ void main() {
         color = mix(color, slateDeck, deckMask * deckCover * (1.0 - nightS * 0.85));
     #endif
         color = mix(color, horizonHaze(viewDir, max(eyeSkyS, 0.35)), smoothstep(0.12, -0.02, dirY) * HORIZON_HAZE);
+    }
+#endif
+#if defined LAVA_AIR || defined EMBERS
+    // under ground, around lava and fire: warm light on what's near, haze, light rising, sparks (lib/heat.glsl)
+    float underA = airUnder();
+    if (underA > 0.001 && isEyeInWater == 0 && depth0 >= 0.56) {
+        vec3 ray = mat3(gbufferModelViewInverse) * viewDir;
+        float airDist = depth0 >= 1.0 && !farLand ? 80.0 : dist;
+    #ifdef LAVA_AIR
+        if (depth0 < 1.0) color = heatWarmth(color, texcoord, airDist, ray, underA);
+        color = heatHaze(color, texcoord, airDist, ray, upS, underA);
+        color += heatShafts(texcoord, airDist, ray, upS, underA);
+    #endif
+    #ifdef EMBERS
+        color += heatEmbers(texcoord, airDist, ray, upS, underA);
+    #endif
     }
 #endif
     if (isEyeInWater == 0) color += texture(colortex5, texcoord).rgb;   // over the painted water and the haze

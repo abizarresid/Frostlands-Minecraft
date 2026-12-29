@@ -64,7 +64,7 @@ At the top of **Shader Options** there's a profile button:
   - Frosty breath: a soft puff at the bottom of the screen every few seconds in the cold, quicker when you sprint.
   - Frost creeps in at the screen edges in cold, dark places, strongest at night and in snowy biomes. It goes away in daylight and by a fire or torch.
   - Ice, packed ice and blue ice look glassy and frosty, with sparkles.
-  - Lava glows hot, slowly churns, and the air shimmers above it.
+- **Fire and Lava** (its own menu): **Hot Lava** draws pools as a slow crust of dark plates with glowing seams and open melt, and falls as pouring threads; **Heat Shimmer** bends the air above lava and fire; **Embers** drift up from them; **Lava Light in the Air** adds warm light on what's near, a thin haze and light rising past ledges; **Warm Light Pools** gives torch-lit stone under ground warm pools with deep shadows between (**Light Pool Depth**).
 - **Firelight Flicker** (in Lighting): torch, lantern and campfire light flickers gently and warms the colours nearby.
 - **Twinkling Lights** (in Lighting): at night lanterns, sea lanterns, glowstone, lamps, candles, end rods and copper bulbs twinkle softly, each at its own pace, like Christmas lights.
   - Each one has its own switch, and Snow Amount and Frost Strength sliders.

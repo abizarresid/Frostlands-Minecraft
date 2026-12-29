@@ -42,6 +42,21 @@ float fireFlicker(vec3 worldPos, float dist) {
 }
 #endif
 
+#ifdef WARM_POOLS
+// How far under ground a surface is, from its sky light: 1 with none, 0 from sky light ~7 up (so outdoors, day or
+// night, and rooms with a window are as before).
+float underGround(float skyLight) {
+    float u = 1.0 - smoothstep(0.02, 0.45, skyLight);
+    #ifdef NETHER
+    u *= 0.6;
+    #endif
+#ifdef END
+    u = 0.0;
+#endif
+    return u * WARM_POOLS_STRENGTH;
+}
+#endif
+
 #ifdef TWINKLE_LIGHTS
 // Christmas lights: lanterns, sea lanterns, glowstone, shroomlights, lamps, candles, end rods and copper bulbs
 // (ID_TWINKLE) twinkle softly at night, each at its own pace and phase (from a hash of its block), so a string of them
@@ -129,6 +144,35 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     }
 #endif
     vec3 minLight = vec3(0.005, 0.006, 0.008) + nightVision * vec3(0.25) + indoorLight(skyLight, lm.x);
+    float warmth = 1.0;   // how warm and rich firelight makes what it lights
+#ifdef WARM_POOLS
+#ifdef TERRAIN
+    // Warm pools under ground: deep orange close to a fire or lava, thinning to a soft, plain light that lets the
+    // stone keep its own colour, and darker between the pools. Faces turned up catch more of it than sides and
+    // undersides (the game's own face shading is off for this pack), which makes ledges and steps read.
+    float under = min(underGround(skyLight), 1.0);
+    if (under > 0.0) {
+        float near = smoothstep(0.50, 0.97, lm.x);
+        vec3 tint = mix(vec3(0.82, 1.14, 1.95), vec3(1.05, 0.93, 0.77), near);
+        torch *= mix(vec3(1.0), tint * mix(0.52, 1.20, smoothstep(0.52, 0.97, lm.x)), under);
+        warmth = mix(1.0, near, under);
+        float face = 1.0;
+        if (hasNormal && id != ID_EMISSIVE && id != ID_FIRE && id != ID_TWINKLE && id != ID_LAVA && !foliage) {
+            face = 0.86 + 0.28 * max(worldNormal.y, 0.0) - 0.20 * max(-worldNormal.y, 0.0) - 0.14 * abs(worldNormal.x);
+            face = mix(1.0, face, under);
+        }
+        torch *= face;
+        // the soft fill of rooms and caves: much less, shaded by face too (night vision and the darkest floor not)
+        vec3 fill = indoorLight(skyLight, lm.x);
+        minLight += fill * (mix(1.0, 0.64 * face, under) - 1.0);
+    }
+#endif
+#ifdef ENTITIES
+    // creatures under ground keep their light, with a little shape so they stand out from the stone
+    float underE = min(underGround(skyLight), 1.0);
+    if (underE > 0.0 && hasNormal) torch *= mix(1.0, 0.96 + 0.20 * max(worldNormal.y, 0.0) - 0.12 * max(-worldNormal.y, 0.0) - 0.10 * abs(worldNormal.x), underE);
+#endif
+#endif
 
 #ifdef FIRELIGHT_FLICKER
     vec3 lit = albedo * (direct + skyAmbient + minLight);
@@ -139,7 +183,7 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     #endif
         torch *= fireFlicker(playerPos + cameraPosition, fireDist);
         // what the fire lights looks a little warmer and richer: warm colours glow, cold ones dull slightly
-        float warm = smoothstep(0.35, 0.9, lm.x) * 0.5 * FIRELIGHT_STRENGTH;
+        float warm = smoothstep(0.35, 0.9, lm.x) * 0.5 * FIRELIGHT_STRENGTH * warmth;
         vec3 warmAlbedo = max(mix(vec3(luminance(albedo)), albedo, 1.0 + 0.25 * warm) * mix(vec3(1.0), vec3(1.06, 1.0, 0.90), warm), 0.0);
         lit += warmAlbedo * torch;
     }
@@ -148,28 +192,17 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 #endif
 
 #ifdef LAVA_GLOW
-    if (id == ID_EMISSIVE || id == ID_TWINKLE) {
+    if (id == ID_EMISSIVE || id == ID_FIRE || id == ID_TWINKLE) {
 #else
-    if (id == ID_EMISSIVE || id == ID_TWINKLE || id == ID_LAVA) {
+    if (id == ID_EMISSIVE || id == ID_FIRE || id == ID_TWINKLE || id == ID_LAVA) {
 #endif
-        // torches, lanterns, glowstone... glow a little on their own
+        // torches, lanterns, glowstone... glow a little on their own (lava with Hot Lava: lib/lava.glsl)
         float glow = smoothstep(0.35, 0.9, luminance(albedo) * 2.0) * 3.0;
     #ifdef TWINKLE_LIGHTS
         glow *= twinkle;
     #endif
         lit += albedo * glow;
     }
-#ifdef LAVA_GLOW
-    if (id == ID_LAVA) {
-        // lava glows hot: the whole surface gives off light, the bright yellow cracks much more, with a slow,
-        // gentle pulse so it looks alive
-        vec3 lw = playerPos + cameraPosition;
-        float hot = smoothstep(0.25, 0.85, luminance(albedo) * 2.2);
-        float pulse = 1.0 + 0.12 * sin(frameTimeCounter * 1.3 + lw.x * 0.31 + lw.z * 0.27);
-        lit += albedo * (1.0 + 3.0 * hot) * pulse;
-        lit += vec3(1.0, 0.45, 0.10) * hot * hot * 0.25 * pulse;   // a white-hot touch on the brightest cracks
-    }
-#endif
     return lit;
 }
 
