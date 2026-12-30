@@ -72,10 +72,11 @@ vec3 fallMist(vec3 color, vec2 uv) {
     vec3 q = ray * min(dist, scene) + cameraPosition;
     float n = valueNoise3D(q * vec3(1.1, 0.8, 1.1) + vec3(t * 0.20, -t * 0.55, t * 0.12)) * 0.65
             + valueNoise3D(q * 2.6 + vec3(-t * 0.25, -t * 1.10, 0.0)) * 0.35;
-    float amt = (1.0 - exp(-h.r * 9.0))
-              * smoothstep(-0.9, 0.2, high) * (1.0 - smoothstep(0.7, (3.6 + 1.8 * n) * grow, high))   // a low, ragged top
+    float gk = groveK();                                             // Golden Grove: more spray, warm in the low sun
+    float amt = (1.0 - exp(-h.r * 9.0)) * (1.0 + 0.9 * gk)
+              * smoothstep(-0.9, 0.2, high) * (1.0 - smoothstep(0.7, (3.6 + 1.8 * n) * grow * (1.0 + 0.7 * gk), high))   // a low, ragged top
               * smoothstep(dist - 3.4, dist - 0.4, scene)             // nothing over what stands in front of the fall
               * smoothstep(1.0, 4.0, dist)                            // and it thins away as you walk into it
               * (0.42 + 0.80 * smoothstep(0.28, 0.78, n));
-    return mix(color, vec3(0.84, 0.90, 0.97) * lit, clamp(amt, 0.0, 0.80));
+    return mix(color, mix(vec3(0.84, 0.90, 0.97), vec3(1.12, 0.96, 0.74), gk) * lit, clamp(amt, 0.0, 0.80));
 }

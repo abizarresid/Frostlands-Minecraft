@@ -977,6 +977,21 @@ void main() {
     color = mix(perChannel, min(huePreserving, 1.0), 0.45);
 
     color = applyLook(color, texcoord);   // grading per Look Style (Classic = the original grade)
+#if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
+    float gk = groveK();
+    if (gk > 0.0) {
+        // the golden grade, matched to the look it was drawn from: real darks under bright gold light (a tone curve that
+        // leaves the highlights where they are), a gentle colour, leaves green, the shade cool grey-green, not brown
+        float gl = luminance(color);
+        float k = 1.0 + 0.70 * gk * (1.0 - 0.65 * groveHigh(getSunHeight()));
+        const float PIVOT = 0.58;
+        if (gl < PIVOT) color *= pow(max(gl, 1e-5) / PIVOT, k - 1.0);
+        gl = luminance(color);
+        float leaf = smoothstep(0.0, 0.05, color.g - max(color.r * 0.92, color.b));
+        color = max(mix(vec3(gl), color, 1.0 + (0.05 + 0.22 * leaf) * gk), 0.0);
+        color *= mix(vec3(1.0), mix(vec3(0.90, 1.03, 0.98), vec3(1.04, 1.00, 0.91), smoothstep(0.03, 0.35, gl)), gk);
+    }
+#endif
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     if (hall > 0.0) color = applyHallGrade(color, texcoord, hall);
 #endif

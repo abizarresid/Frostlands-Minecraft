@@ -433,6 +433,9 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     if (hall > 0.0) reflection *= mix(1.0, 0.92, hall * (1.0 - skyLight * 0.6));
 #endif
+#if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
+    reflection *= mix(vec3(1.0), vec3(0.82, 0.98, 0.84), groveK());   // Golden Grove: dark teal water, not a pale mirror
+#endif
 #ifdef WATER_REFLECTIONS
     vec2 hitUV;
     // far water and rays pointing up into the sky just reflect the sky (most of the open ocean): skip the trace
@@ -499,7 +502,9 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     #endif
     }
 #endif
-    result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), rough, mix(6.0, 2.0, moving)) * (1.0 - foam);
+    result += vec3(0.034, 0.052, 0.030) * groveK() * skyLight * (1.0 - stream);   // Golden Grove: a dark teal body to the water
+    float gold = 1.0 + 3.5 * groveK();   // Golden Grove: gold glints on the water
+    result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), rough * gold, mix(6.0, 2.0, moving) * gold) * gold * (1.0 - foam);
     // whitecaps, breaking surf and waterfalls: white water, lit like snow
     if (foam > 0.0) {
         // lit a little below snow, and never fully opaque, so it reads as wet foam rather than painted white
@@ -549,6 +554,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         vec3 mistCol = vec3(0.80, 0.86, 0.90) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * 0.25 + wTorch + wMin);
     #if OLD_HALLS > 0 && !defined NETHER && !defined END
         if (hall > 0.0) mistCol *= mix(vec3(1.0), vec3(0.60, 0.72, 0.68), hall);
+        mistCol *= mix(vec3(1.0), vec3(1.14, 1.00, 0.80), groveK());   // warm spray
     #endif
         vec3 wpM = playerPos + cameraPosition;
         float tmM = mod(frameTimeCounter, 3600.0);
@@ -895,6 +901,7 @@ vec3 horizonHaze(vec3 viewDir, float eyeSky) {
 
     // Heavier, cooler, slightly darker tone during Pacific rain
     hazeCol *= mix(vec3(1.0), vec3(0.76, 0.82, 0.88), rainStrength);
+    hazeCol = mix(hazeCol, fogCol, groveK());   // Golden Grove: the far land melts into the warm sky, not slate
     return mix(vec3(0.003, 0.004, 0.006), max(hazeCol, 0.0), eyeSky);
 #elif LOOK_STYLE == 3
     float night = getNightFactor(h);
@@ -1347,6 +1354,9 @@ void main() {
         float sunset = getSunsetFactor(h);
         vec3 worldPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition;
 
+        float gk = groveK();
+        vec3 unhazed = color;
+        if (gk < 0.995) {
     #if OLD_HALLS > 0
         if (hallMain * (1.0 - smoothstep(0.15, 0.85, eyeSky)) < 0.995) {   // no open-air haze deep in Old Halls
     #endif
@@ -1390,6 +1400,17 @@ void main() {
     #if OLD_HALLS > 0
         }
     #endif
+        }
+        if (gk > 0.0) {
+            // Golden Grove, instead of the open-air haze: thin gold air, thick toward the sun and clear away from it
+            float toSun = pow(max(dot(viewDir, normalize(sunPosition)), 0.0), 4.0);
+            float hi = groveHigh(h);
+            float amount = (1.0 - exp(-max(dist - mix(34.0, 12.0, hi), 0.0) * (0.0012 + 0.0105 * toSun) * mix(1.0, 0.4, hi))) * (0.45 + 0.37 * toSun);
+            vec3 air = mix(vec3(0.30, 0.26, 0.17), vec3(0.52, 0.49, 0.34), hi)
+                     + mix(vec3(1.15, 0.80, 0.46), vec3(0.60, 0.52, 0.36), hi) * toSun;
+            air *= smoothstep(-0.14, 0.10, h) * eyeSky * smoothstep(0.30, 0.85, eyeSky);
+            color = mix(color, mix(unhazed, air, amount * smoothstep(0.02, 0.20, eyeSky)), gk);
+        }
         // the edge of the loaded world: measured flat (chunks load in a square, not a sphere) and faded
         // into the sky colour behind it, so the end of the render distance melts into the horizon
         float flatDist = length(worldPos.xz - cameraPosition.xz);

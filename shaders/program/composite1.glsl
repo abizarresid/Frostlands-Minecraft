@@ -128,8 +128,50 @@ vec3 lightRays(vec3 viewPos, bool sky, float noise) {
         density *= 1.0 - hallShut;
     }
 #endif
+#if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
+    float gk = groveK() * (1.0 - enclosed);
+    density *= 1.0 - 0.88 * gk * smoothstep(-0.2, 0.7, cosA);   // thinner toward the sun (the fan has that), full elsewhere
+    phase = mix(phase, max(phase, 0.9), gk);
+#endif
     return acc * density * phase * up * rayLight * LIGHT_RAYS_STRENGTH;
 }
+#if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
+// Golden Grove: sunbeams fanning out from the sun. A fan of soft rays round it (more in the air of far things than on
+// what is close), cut where leaves and ridges stand between a pixel and the sun (8 depth taps toward it on screen).
+vec3 groveBeams(vec3 viewPos, bool sky, float noise) {
+    float h = getSunHeight();
+    float eyeSky = eyeBrightnessSmooth.y / 240.0;
+    if (h <= 0.0 || eyeSky <= 0.0) return vec3(0.0);
+    vec2 sunUV = viewToScreen(sunPosition).xy;
+    vec2 aspect = vec2(viewWidth / viewHeight, 1.0);
+    vec2 from = (texcoord - sunUV) * aspect;
+    float r = length(from);
+    float fall = exp(-r * 1.35);
+    if (fall < 0.05) return vec3(0.0);
+    vec2 delta = (sunUV - texcoord) / 8.0 * 0.9;
+    vec2 coord = texcoord + delta * noise;
+    float lit = 0.0, weight = 1.0;
+    for (int i = 0; i < 8; i++) {
+        if (coord.x > 0.0 && coord.x < 1.0 && coord.y > 0.0 && coord.y < 1.0) {
+            float open = step(1.0, texture(depthtex0, coord).r);
+        #ifdef DISTANT_HORIZONS
+            open *= step(1.0, texture(dhDepthTex0, coord).r);
+        #endif
+            lit += open * weight;
+        }
+        weight *= 0.9;
+        coord += delta;
+    }
+    float ang = atan(from.y, from.x);
+    float fan = valueNoise(vec2(ang * 11.0 + 7.3, frameTimeCounter * 0.04)) * 0.65
+              + valueNoise(vec2(ang * 27.0, 3.1 - frameTimeCounter * 0.03)) * 0.35;
+    fan = smoothstep(0.45, 0.76, fan);
+    float air = sky ? 0.45 : smoothstep(8.0, 70.0, length(viewPos));
+    float ray = fan * air * (0.45 + 0.55 * lit / 5.7) * smoothstep(0.02, 0.18, r) + lit / 5.7 * 0.05;
+    vec3 tint = mix(vec3(1.0, 0.78, 0.54), vec3(1.0, 0.90, 0.68), groveHigh(h));
+    return tint * ray * fall * eyeSky * smoothstep(0.0, 0.06, h) * mix(0.40, 0.18, groveHigh(h));
+}
+#endif
 #endif
 
 #ifdef GODRAYS
@@ -174,6 +216,10 @@ void main() {
     if (isEyeInWater == 0 && rDepth >= 0.56) {   // not the hand, not under water
         vec3 rView = screenToView(texcoord, rDepth >= 1.0 ? 0.9999 : rDepth);
         outRays = vec4(lightRays(rView, rDepth >= 1.0, ign(gl_FragCoord.xy)), 1.0);
+    #if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
+        float gk = groveK();
+        if (gk > 0.0 && sunPosition.z < 0.0) outRays.rgb += groveBeams(rView, rDepth >= 1.0, ign(gl_FragCoord.xy)) * gk;
+    #endif
     }
 #endif
 

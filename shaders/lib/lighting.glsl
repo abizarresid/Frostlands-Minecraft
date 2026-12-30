@@ -147,6 +147,12 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
         // stop sunlight leaking into caves beyond the shadow map
         shadow *= smoothstep(0.02, 0.25, skyLight);
         direct = getDirectLightColor() * diffuse * shadow;
+        float gk = groveK();
+        if (gk > 0.0 && foliage) {
+            // sun shining through leaves, brightest looking toward it
+            float through = pow(max(dot(normalize(playerPos), mat3(gbufferModelViewInverse) * lightDir), 0.0), 10.0);
+            direct *= mix(vec3(1.0), vec3(0.94, 1.10, 0.74) * (0.74 + 0.80 * through), gk);
+        }
     }
 #endif
 

@@ -15,6 +15,26 @@ float getSunsetFactor(float h) {
 float getDayFactor(float h)   { return smoothstep(-0.08, 0.28, h); }
 float getNightFactor(float h) { return 1.0 - smoothstep(-0.22, 0.02, h); }
 
+// Golden Grove: a warm golden light in matching places (signal in shaders.properties), 0 = none. Full in the morning
+// and evening, softer with the sun high, only a trace at night, mostly gone in rain, never on top of Old Halls.
+#define GROVE_NOON 0.55
+float groveK() {
+#if GOLDEN_GROVE == 0 || defined NETHER || defined END
+    return 0.0;
+#else
+    if (hGrove <= 0.0005) return 0.0;
+    float h = getSunHeight();
+    float k = mix(0.07, mix(1.0, GROVE_NOON, smoothstep(0.35, 0.80, h)), smoothstep(-0.14, 0.03, h));
+    k *= (1.0 - 0.8 * rainStrength) * (1.0 - hallAmount());
+    #if GOLDEN_GROVE == 1
+    k *= 0.55;
+    #endif
+    return clamp(hGrove, 0.0, 1.0) * k;
+#endif
+}
+// how high the sun stands, for the golden colours: 0 low (honey), 1 high (white gold)
+float groveHigh(float h) { return smoothstep(0.30, 0.80, h); }
+
 #if LOOK_STYLE == 3
 // Dreamy = the Complementary Unbound look the user's friend plays with (his settings, Nov 2026): sunlight and sky tinted
 // pink-lavender at noon (green x0.85, blue x1.10; light x1.10) and rosy in the morning and evening (red and blue x1.10,
@@ -361,6 +381,12 @@ vec3 getDirectLightColor() {
 #if LOOK_STYLE == 3
     col *= dreamyTint(h, true);
 #endif
+    float gk = groveK();
+    if (gk > 0.0) {
+        // honey gold low down, white gold overhead; by night only a touch warmer moon
+        if (h > 0.0) col = mix(col, mix(vec3(1.0, 0.62, 0.28) * 3.7, vec3(1.0, 0.84, 0.52) * 3.1, groveHigh(h)) * smoothstep(0.0, 0.05, h), gk);
+        else col *= mix(vec3(1.0), vec3(1.25, 1.0, 0.75), gk);
+    }
     return max(col, 0.0) * SUN_BRIGHTNESS;
 #endif
 }
@@ -640,6 +666,8 @@ vec3 getAmbientColor() {
 #if LOOK_STYLE == 3
     col *= mix(vec3(1.0), dreamyTint(h, false), 0.5);
 #endif
+    float gk = groveK();
+    if (gk > 0.0) col = mix(col, luminance(col) * mix(vec3(0.86, 1.05, 0.91) * 0.50, vec3(1.06, 1.03, 0.84), groveHigh(h)), gk * smoothstep(-0.14, 0.03, h));   // cool grey-green shade, warm bounce at noon
     return max(col, 0.0) * AMBIENT_BRIGHTNESS;
 #endif
 }
@@ -1493,6 +1521,17 @@ vec3 getSkyColor(vec3 dir) {
 #if LOOK_STYLE == 3
     sky *= dreamyTint(h, false);
 #endif
+    float gk = groveK();
+    if (gk > 0.0) {
+        // warm cream overhead to pale apricot at the horizon, gold around the sun: no pink, no violet
+        float hi = groveHigh(h);
+        vec3 gZen = mix(vec3(0.26, 0.31, 0.43), vec3(0.19, 0.36, 0.60), hi);
+        vec3 gHor = mix(vec3(0.80, 0.56, 0.37), vec3(0.80, 0.68, 0.44), hi);
+        vec3 gSky = mix(gHor, gZen, smoothstep(0.0, 0.50, yy));
+        gSky += mix(vec3(1.0, 0.78, 0.52), vec3(1.0, 0.90, 0.66), hi) * (pow(g, 5.0) * 0.34 + pow(g, 48.0) * 0.75);
+        if (y < 0.0) gSky *= 1.0 - 0.45 * smoothstep(0.0, 0.35, -y);
+        sky = mix(sky, gSky, gk * smoothstep(-0.14, 0.05, h));
+    }
     return max(sky, 0.0) * SKY_BRIGHTNESS;
 #endif
 }
@@ -1620,6 +1659,15 @@ vec4 getFlatClouds(vec3 viewDir) {
     float phase = 0.6 + henyeyGreenstein(mu, 0.55) * 0.35;
     vec3 ambient = getAmbientColor() * 1.1 + getSkyColor(normalize(upPosition)) * 0.3;
     vec3 col = ambient * (0.55 + 0.45 * lit) + getDirectLightColor() * lit * phase * 0.55;
+
+    float gk = groveK();
+    if (gk > 0.0) {
+        float hi = groveHigh(getSunHeight());
+        vec3 shade = mix(vec3(0.36, 0.31, 0.36), vec3(0.50, 0.55, 0.62), hi);
+        vec3 warm = mix(vec3(1.25, 0.74, 0.40), vec3(1.10, 1.00, 0.80), hi) * (1.0 + 0.9 * pow(max(mu, 0.0), 4.0));
+        col = mix(col, mix(shade, warm, smoothstep(0.55, 0.98, lit)), gk);
+        density *= 1.0 - 0.25 * gk;
+    }
 
     float fade = exp(-t * 0.00030) * smoothstep(0.015, 0.09, dir.y);
     float a = density * 0.92 * fade;

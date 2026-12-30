@@ -37,3 +37,5 @@ uniform float hearthPace;
 uniform float hearthSnowfall;
 // Custom (shaders.properties): smoothed biome mood signal (0..1).
 uniform float hHall;
+// Custom (shaders.properties): the same for the golden light of some places.
+uniform float hGrove;
