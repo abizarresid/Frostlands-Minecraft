@@ -22,9 +22,7 @@ uniform sampler2D colortex0;
 uniform sampler2D colortex4;   // Light Rays (composite1)
 uniform sampler2D colortex7;   // Golden Grove sunbeams (composite2)
 #endif
-#if defined LIGHT_PILLARS && !defined NETHER && !defined END
-uniform sampler2D depthtex0;
-#elif defined HAS_FALL_MIST
+#if (defined LIGHT_PILLARS && !defined NETHER && !defined END) || defined HAS_FALL_MIST || defined HAS_LIGHT_RAYS
 uniform sampler2D depthtex0;
 #endif
 
@@ -921,6 +919,7 @@ void main() {
 #endif
 
 #ifdef HAS_LIGHT_RAYS
+#ifdef GODRAYS
     {
         // Light Rays, softened: four bilinear taps 1.5 px out (a 4x4 tent) plus the centre, so the per-pixel dither of
         // the march blends into smooth shafts. 5 fetches per pixel.
@@ -932,6 +931,24 @@ void main() {
         r += texture(colortex4, texcoord + vec2(-px.x, -px.y)).rgb;
         color += max(r / 6.0, 0.0);
     }
+#else
+    {
+        // Light Rays, marched at half the screen's size (v1.8.10, size.buffer in shaders.properties) and softened: the
+        // centre and four bilinear taps round it. Each tap counts by how near its march reached to this pixel's own (kept
+        // in alpha), so the shafts behind something don't spill a halo over it. 5 fetches per pixel and one of depth.
+        vec2 px = 2.5 / vec2(viewWidth, viewHeight);
+        float d = texture(depthtex0, texcoord).r;
+        float mine = min(length(screenToView(texcoord, min(d, 0.9999))), d >= 1.0 ? 24.0 : 40.0) / 40.0;
+        vec4 sum = vec4(0.0);
+        for (int i = 0; i < 5; i++) {
+            vec2 at = i == 0 ? vec2(0.0) : vec2((i & 1) == 1 ? px.x : -px.x, i < 3 ? px.y : -px.y);
+            vec4 s = texture(colortex4, texcoord + at);
+            float w = (i == 0 ? 2.0 : 1.0) / (0.03 + abs(s.a - mine));
+            sum += vec4(s.rgb, 1.0) * w;
+        }
+        color += max(sum.rgb / sum.a, 0.0);
+    }
+#endif
 #endif
 
 #if GOLDEN_GROVE > 1 && defined LIGHT_RAYS && defined SHADOWS && !defined NETHER && !defined END

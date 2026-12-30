@@ -59,7 +59,10 @@ vec3 blizzardFog(vec3 color, float dist, float amount) {
 // across, fixed to the world; some cells hold a flake. The whole field moves (offset: how far it has moved, in
 // blocks; vel: how fast it is moving now) and every flake flutters on its own. The view ray steps through the cells
 // near to far (a 3D DDA), so you walk past and through the flakes, near ones slide by faster than far ones, and a
-// tree or wall closer than a flake hides it. Costs one hash per cell crossed; SNOW_RANGE sets how far it looks.
+// tree or wall closer than a flake hides it. SNOW_RANGE sets how far it looks.
+// v1.8.10: where flakes are few (any weather but a real snowfall) the ray steps through bricks of 4 or 2 cells a side,
+// each holding at most one flake, at a random cell in it: the same number of flakes for a quarter of the steps. It was
+// about 30 steps on every outdoor pixel, mostly through empty air. Costs one hash per brick crossed.
 // streak: seconds of motion blur (0 = round flakes; in a blizzard they streak along the wind).
 // T and add carry what's behind (still showing) and the light the flakes add.
 void snowField(inout float T, inout vec3 add, vec3 color, vec3 dir, float maxDist, vec3 offset, vec3 vel,
@@ -76,21 +79,31 @@ void snowField(inout float T, inout vec3 add, vec3 color, vec3 dir, float maxDis
     vec3 su = svLen > 1e-4 ? sv / svLen : vec3(0.0, 1.0, 0.0);
     float halfLen = min(svLen * streak, 0.3);                  // blocks (kept inside the flake's cell)
 
-    vec3 cell = floor(pos);
+    // how many cells a side each brick has: as many as still leave half a flake or less to a brick on average
+    float side = chance <= 0.008 ? 4.0 : (chance <= 0.07 ? 2.0 : 1.0);
+    float held = chance * side * side * side;                  // the chance that a brick holds its flake
+    float period = PERIOD / side;
+    vec3 cell = floor(pos / side);                             // (the brick's own coordinates)
     vec3 stp = sign(dir);
-    vec3 tDelta = abs(1.0 / dir);
-    vec3 tMax = (cell + max(stp, 0.0) - pos) / dir;
+    vec3 tDelta = abs(side / dir);
+    vec3 tMax = ((cell + max(stp, 0.0)) * side - pos) / dir;
     for (int i = 0; i < SNOW_RANGE * 2; i++) {
-        float tExit = min(min(tMax.x, tMax.y), tMax.z);        // where the ray leaves this cell, in cells
-        vec3 id = mod(cell, PERIOD) + seed;
+        float tExit = min(min(tMax.x, tMax.y), tMax.z);        // where the ray leaves this brick, in cells
+        vec3 id = mod(cell, period) + seed;
         float h = hash13(id);
-        if (h < chance) {
+        if (h < held) {
             // where the flake sits in its cell, and its own flutter (side to side, and bobbing as it falls)
             vec3 j = vec3(hash13(id + 7.31), hash13(id + 13.17), hash13(id + 29.53)) - 0.5;
+            vec3 home = cell + 0.5;
+            if (side > 1.0) {
+                // which cell of the brick it is in
+                home = cell * side + floor(vec3(hash13(id + 53.3), hash13(id + 61.9), hash13(id + 71.1)) * side) + 0.5;
+                h /= side * side * side;                       // (spread over the same range as before, for its sway)
+            }
             float ph = h * 97.0;
             // every flake sways at its own slow pace, wide and lazy, the way real flakes drift and tumble
             float fr = 0.55 + 0.5 * hash13(id + 41.7);
-            vec3 c = cell + 0.5 + j * (0.45 - halfLen) + flutter * vec3(sin(t * fr + ph) * 0.22, sin(t * fr * 1.3 + ph * 1.7) * 0.10, cos(t * fr * 0.8 + ph * 0.6) * 0.22);
+            vec3 c = home + j * (0.45 - halfLen) + flutter * vec3(sin(t * fr + ph) * 0.22, sin(t * fr * 1.3 + ph * 1.7) * 0.10, cos(t * fr * 0.8 + ph * 0.6) * 0.22);
             float tc = dot(c - pos, dir);                      // closest point on the ray to the flake, in cells
             float dist = tc * CELL;                            // in blocks
             if (dist > 0.3 && dist < maxDist) {

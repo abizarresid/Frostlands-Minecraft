@@ -178,7 +178,8 @@ void main() {
     float rDepth = texture(depthtex0, texcoord).r;
     if (isEyeInWater == 0 && rDepth >= 0.56) {   // not the hand, not under water
         vec3 rView = screenToView(texcoord, rDepth >= 1.0 ? 0.9999 : rDepth);
-        outRays = vec4(lightRays(rView, rDepth >= 1.0, ign(gl_FragCoord.xy)), 1.0);
+        // alpha: how far this pixel's march reached (final.glsl matches its half-size taps by it)
+        outRays = vec4(lightRays(rView, rDepth >= 1.0, ign(gl_FragCoord.xy)), min(length(rView), rDepth >= 1.0 ? 24.0 : 40.0) / 40.0);
     }
 #endif
 
