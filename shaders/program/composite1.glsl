@@ -58,6 +58,9 @@ vec3 lightRays(vec3 viewPos, bool sky, float noise) {
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     float hall = hallAmount();
     float tmH = hall > 0.0 ? mod(frameTimeCounter, 3600.0) : 0.0;
+    // shut in under Old Halls there is no sun to march for (their shafts of light are composite's own): skip it all
+    float hallShut = hall * (1.0 - smoothstep(0.15, 0.85, eyeBrightnessSmooth.y / 240.0));
+    if (hallShut > 0.995) return vec3(0.0);
 #endif
     for (int i = 0; i < LIGHT_RAY_SAMPLES; i++) {
         float t = (float(i) + noise) / float(LIGHT_RAY_SAMPLES);
@@ -118,10 +121,11 @@ vec3 lightRays(vec3 viewPos, bool sky, float noise) {
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     if (hall > 0.0) {
         phase = mix(phase, 0.62 + 2.2 * pow(0.5 + 0.5 * cosA, 4.0), hall);
-        density = mix(density, mix(0.0035 + 0.002 * rainStrength, 0.030, enclosed), hall);
+        density = mix(density, mix(0.0035 + 0.002 * rainStrength, 0.007, enclosed), hall);
         float nightBoost = mix(1.0, 2.2, getNightFactor(h) * hall);
         rayLight = max(rayLight * nightBoost, getAmbientColor() * vec3(0.75, 0.95, 0.90) * 0.42 * hall * enclosed);
         rayLight *= mix(vec3(1.0), vec3(0.86, 0.98, 0.93), hall * 0.50);
+        density *= 1.0 - hallShut;
     }
 #endif
     return acc * density * phase * up * rayLight * LIGHT_RAYS_STRENGTH;

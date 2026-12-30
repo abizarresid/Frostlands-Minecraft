@@ -5,6 +5,13 @@ vec3 getTorchLight(float blockLight) {
     return TORCH_COLOR * b * TORCH_BRIGHTNESS;
 }
 
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+// Old Halls: the dark comes from cutting the soft fill and sky light, not the firelight. Block light stays warm and
+// nearly as strong as usual out to about five blocks from a lamp (level 10), then falls off quickly into the dark.
+float hallReach(float blockLight) { return smoothstep(0.40, 0.72, blockLight); }
+const vec3 HALL_FIRE = vec3(1.40, 0.84, 0.40);   // orange on stone; about as bright as white (luminance 0.93)
+#endif
+
 // Indoor Ambient: rooms, vaults and caves out of reach of the sky were near black (the block light curve above is steep:
 // light 3 gives 1% of full, so the walls a few blocks from a candle vanished). A soft floor of light, and a longer tail on
 // block light so a few candles or a torch reach the walls and corners; both fade out as sky light comes in (sky light 1
@@ -188,21 +195,26 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     vec3 hallN = hasNormal ? normalize(worldNormal) : vec3(0.0, 1.0, 0.0);
+    float hallWarm = 0.0;
     if (hall > 0.0) {
         float ceilW = hasNormal ? smoothstep(-0.10, -0.75, hallN.y) : 0.0;
         float enclosedH = clamp(1.0 - skyLight * skyLight * 1.07, 0.0, 1.0);
-        // Deeper cool dark green-black ambient and ceilings, keeping a soft floor so figures stay legible
-        skyAmbient *= mix(vec3(1.0), vec3(0.74, 0.94, 0.88) * mix(0.84, 0.56, ceilW), hall);
-        vec3 baseFloor = vec3(0.011, 0.022, 0.019) * mix(1.0, 0.62, ceilW);
+        // what the lamps give here without this mood: the torch light and the block-light part of the soft fill
+        float offBlock = luminance(torch + max(minLight - vec3(0.005, 0.006, 0.008) - nightVision * 0.25, 0.0));
+        // deep blue-black where no lamp reaches: the sky and the bounced fill are cut, with just enough left to see by
+        skyAmbient *= mix(vec3(1.0), vec3(0.50, 0.62, 0.90) * mix(0.60, 0.38, ceilW), hall);
+        vec3 baseFloor = vec3(0.008, 0.011, 0.020) * mix(1.0, 0.55, ceilW);
         vec3 hallMin = nightVision * vec3(0.25) + baseFloor
-                     + vec3(0.46, 0.80, 0.70) * (0.016 * enclosedH * mix(1.0, 0.55, ceilW));
+                     + vec3(0.006, 0.009, 0.016) * (enclosedH * mix(1.0, 0.50, ceilW));
     #ifdef ENTITIES
-        hallMin += vec3(0.014, 0.024, 0.022);
+        hallMin += vec3(0.030, 0.038, 0.050);
     #endif
         minLight = mix(minLight, hallMin, hall);
-        // Warmer firelight with shorter reach
-        float hallFalloff = 1.22 * pow(max(lm.x, 1e-4), 1.30);
-        torch *= mix(vec3(1.0), vec3(1.18, 0.84, 0.52) * hallFalloff, hall);
+        hallWarm = smoothstep(0.60, 0.93, lm.x);
+        offBlock /= 1.0 + 0.6 * max(offBlock - 1.0, 0.0);   // right beside a lamp it saturates rather than glares
+        vec3 hallTorch = HALL_FIRE * (offBlock * hallReach(lm.x));
+        torch = mix(torch, hallTorch, hall);
+        warmth = mix(warmth, 0.6, hall);
     }
 #endif
 
@@ -217,12 +229,12 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
             float flk = fireFlicker(playerPos + cameraPosition, fireDist);
     #if OLD_HALLS > 0 && !defined NETHER && !defined END
             if (hall > 0.0) {
-                // Two slow sines for gentle, non-strobing flicker
+                // Two slow sines for gentle, non-strobing flicker (strongest in warm pools near real fires)
                 vec3 wpF = playerPos + cameraPosition;
                 float phF = dot(wpF.xz, vec2(0.11, 0.09)) + wpF.y * 0.06;
                 float tF = mod(frameTimeCounter, 3600.0);
-                float hallFlk = 1.0 + (0.065 * sin(tF * 1.15 + phF) + 0.040 * sin(tF * 1.87 - phF * 0.7 + 1.3))
-                                    * (1.0 - smoothstep(32.0, 48.0, fireDist));
+                float flkWeight = (0.25 + 0.75 * hallWarm) * (1.0 - smoothstep(32.0, 48.0, fireDist));
+                float hallFlk = 1.0 + (0.065 * sin(tF * 1.15 + phF) + 0.040 * sin(tF * 1.87 - phF * 0.7 + 1.3)) * flkWeight;
                 flk = mix(flk, hallFlk, hall);
             }
     #endif
@@ -244,8 +256,8 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
             vec3 wpF = playerPos + cameraPosition;
             float phF = dot(wpF.xz, vec2(0.11, 0.09)) + wpF.y * 0.06;
             float tF = mod(frameTimeCounter, 3600.0);
-            float hallFlk = 1.0 + (0.065 * sin(tF * 1.15 + phF) + 0.040 * sin(tF * 1.87 - phF * 0.7 + 1.3))
-                                * (1.0 - smoothstep(32.0, 48.0, fireDist));
+            float flkWeight = (0.25 + 0.75 * hallWarm) * (1.0 - smoothstep(32.0, 48.0, fireDist));
+            float hallFlk = 1.0 + (0.065 * sin(tF * 1.15 + phF) + 0.040 * sin(tF * 1.87 - phF * 0.7 + 1.3)) * flkWeight;
             torch *= mix(1.0, hallFlk, hall);
         }
     }
@@ -263,10 +275,10 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
         // Soft rim so figures stay legible against dark corners at distance
         float rim = pow(1.0 - NdotV, 2.5);
         float dimMask = 1.0 - smoothstep(0.08, 0.45, luminance(direct + torch));
-        lit += (vec3(0.0045, 0.0085, 0.0078) + albedo * vec3(0.032, 0.056, 0.052)) * rim * (0.45 + 0.55 * dimMask) * hall;
+        lit += (vec3(0.008, 0.012, 0.019) + albedo * vec3(0.055, 0.075, 0.105)) * rim * (0.45 + 0.55 * dimMask) * hall;
     #endif
-        if (lm.x > 0.06 && viewDist < 56.0) {
-            // Firelight specular on gold and wet stone using the block-light gradient
+        if (viewDist < 56.0) {
+            // Surface geometric normal and block-light gradient for directional highlights
             vec3 gNraw = cross(hallDpx, hallDpy);
             float gLen2 = dot(gNraw, gNraw);
             vec3 gN = gLen2 > 1e-12 ? gNraw * inversesqrt(gLen2) : hallN;
@@ -277,33 +289,55 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
             float gl = length(lGrad);
             vec3 tangDir = gl > 1e-8 ? lGrad / gl : vec3(0.0);
             float hasGrad = smoothstep(0.002, 0.025, gl / max(sqrt(gLen2), 1e-6));
-            vec3 Lfire = normalize(gN * 0.55 + tangDir * (0.85 * hasGrad) + vec3(0.0, 0.30 * (1.0 - hasGrad), 0.0));
+
+            // Fallback light vector leans across the surface opposite the view so damp floors catch grazing sheen
+            vec3 reflBias = normalize(vec3(-Vw.x, 0.52, -Vw.z) + vec3(0.0, 1e-4, 0.0));
+            vec3 Lgrad = normalize(gN * 0.48 + tangDir * 0.88);
+            vec3 Lfire = normalize(mix(reflBias, Lgrad, hasGrad));
 
             vec3 H = normalize(Lfire + Vw);
             float NdotH = max(dot(hallN, H), 0.0);
             float fres = 0.04 + 0.96 * pow(1.0 - NdotV, 4.0);
+            float specFade = (1.0 - smoothstep(32.0, 56.0, viewDist)) * hall;
 
             float goldMask = smoothstep(0.08, 0.24, albedo.r)
                            * smoothstep(0.03, 0.12, albedo.g)
                            * smoothstep(0.28, 0.62, albedo.g / max(albedo.r, 1e-4))
                            * (1.0 - smoothstep(0.88, 1.05, albedo.g / max(albedo.r, 1e-4)))
                            * (1.0 - smoothstep(0.10, 0.26, albedo.b / max(albedo.g, 1e-4)));
+            if (lm.x > 0.06 && goldMask > 0.001) {
+                vec3 goldSpec = vec3(1.0, 0.80, 0.34) * (pow(NdotH, 24.0) * 0.95 + pow(NdotH, 7.0) * 0.28)
+                              * (0.45 + 0.55 * fres) * goldMask * 1.45;
+                lit += torch * goldSpec * specFade;
+            }
 
-            float maxC = max(albedo.r, max(albedo.g, albedo.b));
-            float minC = min(albedo.r, min(albedo.g, albedo.b));
-            float satC = (maxC - minC) / max(maxC, 1e-4);
-            float stoneMask = (1.0 - smoothstep(0.18, 0.38, satC))
-                            * smoothstep(0.01, 0.05, maxC)
-                            * (1.0 - smoothstep(0.45, 0.72, maxC));
-            vec3 wpS = playerPos + cameraPosition;
-            float damp = smoothstep(0.28, 0.74, valueNoise(wpS.xz * 0.22 + vec2(wpS.y * 0.17, -wpS.y * 0.11)));
-            float wetStone = stoneMask * (0.45 + 0.55 * damp) * (0.75 + 0.40 * smoothstep(0.3, 0.85, hallN.y));
-
-            float specFade = (1.0 - smoothstep(32.0, 56.0, viewDist)) * hall;
-            vec3 goldSpec = vec3(1.0, 0.80, 0.34) * (pow(NdotH, 28.0) * 0.95 + pow(NdotH, 7.0) * 0.24)
-                          * (0.45 + 0.55 * fres) * goldMask * 1.45;
-            vec3 wetSpec  = vec3(1.0, 0.92, 0.82) * pow(NdotH, 40.0) * (0.25 + 1.35 * fres) * wetStone * 0.85;
-            lit += torch * (goldSpec + wetSpec) * specFade;
+    #ifdef TERRAIN
+            // Damp patches on up-facing stone floors: darker diffuse + readable grazing sheen catching warm light
+            float upFloor = smoothstep(0.60, 0.90, gN.y);
+            if (upFloor > 0.001) {
+                float maxC = max(albedo.r, max(albedo.g, albedo.b));
+                float minC = min(albedo.r, min(albedo.g, albedo.b));
+                float satC = (maxC - minC) / max(maxC, 1e-4);
+                float stoneMask = (1.0 - smoothstep(0.18, 0.38, satC))
+                                * smoothstep(0.012, 0.055, maxC)
+                                * (1.0 - smoothstep(0.55, 0.80, maxC));
+                if (stoneMask > 0.001) {
+                    vec3 wpS = playerPos + cameraPosition;
+                    float d1 = valueNoise(wpS.xz * 0.19 + vec2(wpS.y * 0.13, -wpS.y * 0.09));
+                    float d2 = valueNoise(wpS.xz * 0.52 + vec2(11.3, 7.1));
+                    float damp = smoothstep(0.34, 0.68, d1 * 0.68 + d2 * 0.32);
+                    float wetFloor = stoneMask * upFloor * damp;
+                    // Damp stone patches darken diffuse albedo
+                    lit *= 1.0 - wetFloor * 0.34 * specFade;
+                    // Grazing-angle sheen catching ambient hall bounce and warm firelight
+                    float graze = pow(1.0 - NdotV, 3.0);
+                    float wetLobe = pow(NdotH, 10.0) * 0.32 + pow(NdotH, 28.0) * 0.72;
+                    vec3 envSheen = vec3(0.050, 0.072, 0.115) * (0.35 + 0.65 * lm.x) * graze;
+                    vec3 fireSheen = torch * vec3(1.12, 0.94, 0.78) * (0.22 * graze + wetLobe * (0.08 + 1.15 * fres));
+                    lit += (envSheen + fireSheen) * wetFloor * specFade;
+                }
+            }
+    #endif
         }
     }
 #endif
@@ -318,7 +352,24 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     #ifdef TWINKLE_LIGHTS
         glow *= twinkle;
     #endif
-        lit += albedo * glow;
+        vec3 origLit = lit + albedo * glow;
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+        if (hall > 0.0 && id != ID_LAVA) {
+            // Flames keep their blaze (capped short of white). Glowing blocks keep their texture and burn warm here:
+            // pale ones (froglights, sea lanterns) a deep amber, yellow ones a bright warm yellow
+            vec3 warmGlow = albedo * vec3(2.0, 1.35, 0.70);
+            vec3 amber = vec3(1.0, 0.46, 0.12) * (0.18 + 0.50 * luminance(albedo));
+            vec3 emCol = mix(warmGlow, amber, smoothstep(0.12, 0.36, albedo.b));
+        #ifdef TWINKLE_LIGHTS
+            emCol *= mix(1.0, twinkle, 0.5);
+        #endif
+            if (id == ID_FIRE) emCol = min(origLit, albedo * vec3(2.6, 2.2, 1.5));
+            lit = mix(origLit, emCol, hall);
+        } else
+    #endif
+        {
+            lit = origLit;
+        }
     }
     return lit;
 }

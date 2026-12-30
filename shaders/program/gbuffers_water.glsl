@@ -497,6 +497,12 @@ void main() {
             if (!sloped) sheetTop = clamp(edgeH, 0.0, 1.0);
             if (stillSide) flowFlag = 0.0;
             vec3 light = getAmbientColor() * lmcoord.y * lmcoord.y + getTorchLight(lmcoord.x) * 0.5;
+        #if OLD_HALLS > 0 && !defined NETHER && !defined END
+            {
+                float hallF = hallAmount();
+                if (hallF > 0.0) light *= mix(vec3(1.0), vec3(0.34, 0.38, 0.46), hallF);
+            }
+        #endif
             float white;
         #ifdef WATERFALL_SHEET
             vec3 F = vec3(0.0, -1.0, 0.0) + gNf * gNf.y;

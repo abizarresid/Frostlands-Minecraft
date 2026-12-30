@@ -371,8 +371,18 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         scatterAmount = mix(scatterAmount, 1.0, murk);
         waterTint = mix(waterTint, seaBody(waterTint, deep, wn), murk);
     }
+    vec3 wTorch = getTorchLight(blockLight) * 0.3;
+    vec3 wMin = waterMinLight(skyLight);
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    if (hall > 0.0) {
+        vec3 hwTorch = HALL_FIRE * (luminance(wTorch) * hallReach(blockLight));
+        vec3 hwMin = vec3(0.006, 0.010, 0.018) + nightVision * vec3(0.25);
+        wTorch = mix(wTorch, hwTorch, hall);
+        wMin = mix(wMin, hwMin, hall);
+    }
+#endif
     vec3 scatterCol = waterTint *
-        (getAmbientColor() * skyLight * skyLight * 2.4 + sunCol * surfShadow * 0.35 + getTorchLight(blockLight) * 0.3 + 0.01);
+        (getAmbientColor() * skyLight * skyLight * 2.4 + sunCol * surfShadow * 0.35 + wTorch + 0.01);
     vec3 body = refracted * transmit + scatterCol * scatterAmount;
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     if (hall > 0.0 && top) {
@@ -382,7 +392,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         vec3 wpW = playerPos + cameraPosition;
         float tmW = mod(frameTimeCounter, 3600.0);
         float swirl = 0.72 + 0.28 * valueNoise(wpW.xz * 0.22 + vec2(tmW * 0.05, -tmW * 0.035));
-        body += vec3(0.0035, 0.022, 0.019) * deepGlow * (0.35 + 0.65 * viewDown) * swirl * (1.0 - 0.5 * foam) * hall;
+        body += vec3(0.0018, 0.011, 0.012) * deepGlow * (0.35 + 0.65 * viewDown) * swirl * (1.0 - 0.5 * foam) * hall;
     }
 #endif
 #ifdef WATER_STREAMS
@@ -390,7 +400,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // a running stream is stirred up and full of bubbles: it scatters light, so the bed shows through softly, and it
         // turns a clearer green where it runs gently (white water, from gbuffers_water, takes over where it's rough)
         vec3 streamCol = vec3(0.075, 0.19, 0.16) *
-            (getAmbientColor() * skyLight * skyLight * 1.7 + sunCol * surfShadow * 0.30 + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
+            (getAmbientColor() * skyLight * skyLight * 1.7 + sunCol * surfShadow * 0.30 + wTorch + wMin);
         float murk = stream * (0.55 + 0.25 * foam) * clamp(waterDepth * 2.0, 0.0, 1.0);
         body = mix(body, streamCol, murk);
     }
@@ -417,7 +427,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     vec4 reflClouds = mirror > 0.05 ? mix(vec4(0.0, 0.0, 0.0, 1.0), getReflectedClouds(R), mirrorIn) : vec4(0.0, 0.0, 0.0, 1.0);
     vec3 reflection = (getSkyColor(R) * reflClouds.a + reflClouds.rgb) * (skyLight * skyLight * 0.95 + 0.05);
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
-    if (hall > 0.0) reflection *= mix(1.0, 0.65, hall * (1.0 - skyLight * 0.6));
+    if (hall > 0.0) reflection *= mix(1.0, 0.92, hall * (1.0 - skyLight * 0.6));
 #endif
 #ifdef WATER_REFLECTIONS
     vec2 hitUV;
@@ -463,7 +473,10 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // thicker where more water lies behind the face (the lip of a deep pool: its sandy bed used to shine through
         // pale), thinner over the air gap in front of a wall; and much thinner at the edges
         float thick = (1.0 - 0.7 * fall.y) * clamp(0.45 + 0.25 * distance(floorView, viewPos), 0.45, 1.0);
-        vec3 sheetLight = getAmbientColor() * skyLight * skyLight + sunCol * surfShadow * 0.22 + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight);
+        vec3 sheetLight = getAmbientColor() * skyLight * skyLight + sunCol * surfShadow * 0.22 + wTorch + wMin;
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+        if (hall > 0.0) sheetLight *= mix(1.0, 0.70, hall);
+    #endif
         vec3 glass = refracted * mix(vec3(1.0), vec3(0.20, 0.40, 0.38), thick) + vec3(0.035, 0.10, 0.10) * sheetLight * thick;
         result = mix(glass, reflection, fresnel);
         // the lip: the water curving over the edge catches the sky in a bright band
@@ -492,7 +505,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // the ropes of water show in it (surfaces keep the flat v1.8.3 lighting)
         if (!top) foamSun *= 0.8 + 0.6 * max(dot(wn, normalize(mat3(gbufferModelViewInverse) * shadowLightPosition)), 0.0);
     #endif
-        vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * foamSun + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
+        vec3 foamCol = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * foamSun + wTorch + wMin);
         float foamCover = 0.85;
     #ifdef WATERFALL_SHEET
         if (!top) {
@@ -507,6 +520,16 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         #endif
         }
     #endif
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+        if (hall > 0.0) {
+            if (!top) {
+                foamCol *= mix(vec3(1.0), vec3(0.50, 0.62, 0.58), hall);
+                foamCover = mix(foamCover, 0.80, hall);
+            } else {
+                foamCol *= mix(vec3(1.0), vec3(0.68, 0.78, 0.75), hall);
+            }
+        }
+    #endif
         result = mix(result, foamCol, foam * foamCover);
     }
 #ifdef WATERFALL_SHEET
@@ -519,7 +542,10 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         result += through * edgeSoft;
     } else if (fall.x > 0.0) {
         // mist over the water where a fall lands: a soft bright haze, not patchy like the foam
-        vec3 mistCol = vec3(0.80, 0.86, 0.90) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * 0.25 + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
+        vec3 mistCol = vec3(0.80, 0.86, 0.90) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * 0.25 + wTorch + wMin);
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+        if (hall > 0.0) mistCol *= mix(vec3(1.0), vec3(0.60, 0.72, 0.68), hall);
+    #endif
         vec3 wpM = playerPos + cameraPosition;
         float tmM = mod(frameTimeCounter, 3600.0);
         float puff = valueNoise(wpM.xz * 1.3 + vec2(tmM * 0.25, -tmM * 0.18));   // drifting, so it isn't block-shaped
@@ -993,7 +1019,7 @@ vec3 pnwAtmosphere(vec3 color, vec3 worldPos, vec3 viewDir, float dist, float ey
 #endif
 
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
-// Thin slow-drifting mist up to ~2 blocks above floors and water, tinted by nearby light.
+// Soft patchy low mist hugging floors and water (thickest below 1 block, capped around 30% at 15 blocks).
 vec3 hallMist(vec3 color, vec3 viewPos, vec3 viewDir, float dist, vec4 data, bool isWater, float upSurf, float hall) {
     vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
     vec3 worldPos = pW + cameraPosition;
@@ -1003,7 +1029,7 @@ vec3 hallMist(vec3 color, vec3 viewPos, vec3 viewDir, float dist, vec4 data, boo
     bool isFloorOrWater = (isWater && data.a > 0.5) || (upSurf > 0.70);
     if (isFloorOrWater) {
         floorY = min(worldPos.y, camFloor + 1.5);
-    } else if (dist < 56.0 && worldPos.y < camFloor + 3.5) {
+    } else if (dist < 48.0 && worldPos.y < camFloor + 3.5) {
         // Two downward taps locate a floor or water surface within ~2 blocks below walls
         float maxGap = max(3.5, dist * 0.25);
         for (int k = 1; k <= 2; k++) {
@@ -1029,48 +1055,131 @@ vec3 hallMist(vec3 color, vec3 viewPos, vec3 viewDir, float dist, vec4 data, boo
 
     float y0 = cameraPosition.y - floorY;
     float y1 = worldPos.y - floorY;
-    const float K = 1.05;
-    const float BAND = 2.4;
+    const float K = 2.2;
+    const float BAND = 1.6;
     float a = clamp(min(y0, y1), 0.0, BAND);
     float b = clamp(max(y0, y1), 0.0, BAND);
     float avg = 0.0;
     if (b > a + 1e-4) {
         float dy = abs(y1 - y0);
         if (dy < 0.05) {
-            avg = exp(-K * 0.5 * (a + b)) * smoothstep(-0.5, 0.0, 0.5 * (y0 + y1));
+            avg = exp(-K * 0.5 * (a + b)) * smoothstep(-0.4, 0.0, 0.5 * (y0 + y1));
         } else {
             avg = (exp(-K * a) - exp(-K * b)) / (K * dy);
         }
-    } else if (abs(y1 - y0) < 0.05 && y0 >= -0.5 && y0 < BAND) {
-        avg = exp(-K * max(y0, 0.0)) * smoothstep(-0.5, 0.0, y0);
+    } else if (abs(y1 - y0) < 0.05 && y0 >= -0.4 && y0 < BAND) {
+        avg = exp(-K * max(y0, 0.0)) * smoothstep(-0.4, 0.0, y0);
     }
     float mistPath = dist * clamp(avg, 0.0, 1.0);
     if (mistPath <= 0.01) return color;
 
     vec3 wDir = mat3(gbufferModelViewInverse) * viewDir;
     float tm = mod(frameTimeCounter, 3600.0);
-    vec3 pA = cameraPosition + wDir * min(dist * 0.55, 24.0);
-    vec3 pB = cameraPosition + wDir * min(dist * 0.90, 44.0);
-    float n1 = valueNoise(pA.xz * 0.14 + vec2(tm * 0.050, -tm * 0.028) + pA.y * 0.08);
-    float n2 = valueNoise(pB.xz * 0.26 + vec2(-tm * 0.036, tm * 0.054) - pB.y * 0.11);
-    float wisp = mix(0.45, 1.18, n1 * 0.60 + n2 * 0.40);
+    vec3 pA = cameraPosition + wDir * min(dist * 0.52, 20.0);
+    vec3 pB = cameraPosition + wDir * min(dist * 0.88, 36.0);
+    float n1 = valueNoise(pA.xz * 0.16 + vec2(tm * 0.045, -tm * 0.025) + pA.y * 0.08);
+    float n2 = valueNoise(pB.xz * 0.34 + vec2(-tm * 0.032, tm * 0.048) - pB.y * 0.11);
+    float patchW = smoothstep(0.18, 0.86, n1 * 0.62 + n2 * 0.38);
+    float wisp = mix(0.22, 1.25, patchW);
 
-    float distGrow = smoothstep(2.0, 11.0, dist) * (0.55 + 0.45 * smoothstep(10.0, 36.0, dist));
-    float amt = (1.0 - exp(-mistPath * 0.068 * wisp)) * distGrow * 0.52 * hall;
+    float distGrow = smoothstep(1.6, 8.5, dist);
+    float rawAmt = (1.0 - exp(-mistPath * 0.095 * wisp)) * distGrow;
+    float maxHide = mix(0.10, 0.17, smoothstep(15.0, 32.0, dist));
+    float amt = min(rawAmt * 0.20, maxHide) * hall;
     if (amt <= 0.001) return color;
 
     float eyeSky = eyeBrightnessSmooth.y / 240.0;
-    vec3 baseMist = vec3(0.013, 0.025, 0.023)
-                  + getAmbientColor() * vec3(0.24, 0.36, 0.32) * (eyeSky * eyeSky * 0.55 + 0.06);
-    vec3 camFire = getTorchLight(eyeBrightnessSmooth.x / 240.0) * vec3(0.11, 0.075, 0.042);
+    float eyeBlock = eyeBrightnessSmooth.x / 240.0;
+    vec3 coolMist = vec3(0.060, 0.088, 0.135)
+                  + getAmbientColor() * vec3(0.14, 0.20, 0.30) * (eyeSky * eyeSky * 0.50 + 0.05);
     vec3 nearCol = (color
                   + textureLod(colortex0, clamp(texcoord + vec2(0.020, 0.010), 0.001, 0.999), 0.0).rgb
                   + textureLod(colortex0, clamp(texcoord - vec2(0.020, 0.010), 0.001, 0.999), 0.0).rgb) * 0.3333;
     if (any(isnan(nearCol)) || any(isinf(nearCol))) nearCol = color;
     float nLum = luminance(nearCol);
-    vec3 localTint = nearCol * (min(nLum, 0.50) / max(nLum, 1e-4));
-    vec3 mistCol = baseMist + camFire * (1.0 - smoothstep(4.0, 18.0, dist)) + localTint * 0.32;
+    float warmScene = smoothstep(0.03, 0.24, nearCol.r - max(nearCol.g * 0.72, nearCol.b))
+                    * smoothstep(0.05, 0.24, nLum);
+    float warmCam = smoothstep(0.85, 0.96, eyeBlock) * (1.0 - smoothstep(4.0, 16.0, dist));
+#ifdef HAS_HEAT
+    float heatNear = smoothstep(0.01, 0.12, textureLod(colortex2, texcoord, heatLod(5.0)).b);
+    float warmAmt = clamp(max(max(warmScene, warmCam * 0.75), heatNear * 0.85), 0.0, 1.0);
+#else
+    float warmAmt = clamp(max(warmScene, warmCam * 0.75), 0.0, 1.0);
+#endif
+    vec3 warmMist = vec3(0.30, 0.150, 0.055);
+    vec3 mistCol = mix(coolMist, warmMist, warmAmt * 0.82);
     return mix(color, mistCol, amt);
+}
+
+// World-fixed columns of dusty light for underground rooms. Each is a slightly tilted round column, one per cell of
+// a grid: the line of sight is walked cell by cell and its path through a column added up exactly, so there is no grain.
+float shaftSum(float a, float s) {   // the integral of (a - s*s)^2
+    return s * (a * a + s * s * (s * s * 0.2 - a * 0.6666667));
+}
+
+vec3 hallShafts(vec3 viewDir, float hitDist, float hall) {
+    float eyeSky = eyeBrightnessSmooth.y / 240.0;
+    float enclosed = 1.0 - smoothstep(0.35, 0.85, eyeSky);
+    float maxD = min(hitDist, 48.0);
+    const float T0 = 1.2;
+    if (enclosed <= 0.001 || maxD <= T0 + 0.4) return vec3(0.0);
+
+    vec3 wDir = normalize(mat3(gbufferModelViewInverse) * viewDir);
+    const float CELL = 11.0;
+    const float WRAP = 1408.0;   // 11 * 128: keeps horizontal coords small while matching cell grid
+    const vec2 TILT = vec2(0.18, 0.11);
+
+    // in the tilted frame the columns stand upright: the sight line is a straight 2D line q0 + t * v
+    vec3 base = vec3(mod(cameraPosition.x, WRAP), cameraPosition.y, mod(cameraPosition.z, WRAP));
+    vec2 q0 = base.xz - base.y * TILT;
+    vec2 v = wDir.xz - wDir.y * TILT;
+    v = mix(vec2(1e-4), v, step(vec2(1e-4), abs(v)));
+    vec2 dirSign = sign(v);
+    vec2 cell = floor((q0 + v * T0) / CELL);
+    vec2 tNext = ((cell + max(dirSign, 0.0)) * CELL - q0) / v;
+    vec2 tStep = CELL / abs(v);
+    float v2 = dot(v, v);
+    float tm = mod(frameTimeCounter, 3600.0);
+
+    float acc = 0.0;
+    float tIn = T0;
+    for (int i = 0; i < 11; i++) {
+        vec2 cellId = mod(cell, 128.0);
+        float h = hash12(cellId + vec2(17.3, 41.9));
+        if (h < 0.36) {
+            vec2 center = cell * CELL + vec2(3.0 + hash12(cellId + vec2(53.1, 11.7)) * 5.0,
+                                             3.0 + hash12(cellId + vec2(91.7, 29.3)) * 5.0);
+            float radius = 1.10 + hash12(cellId + vec2(7.7, 83.1)) * 1.00;
+            float tc = dot(center - q0, v) / v2;           // closest approach
+            vec2 off = (q0 + v * tc - center) / radius;
+            float a = 1.0 - dot(off, off);
+            if (a > 0.0) {
+                float k = sqrt(v2) / radius;
+                float L = sqrt(a);
+                float s0 = clamp((T0 - tc) * k, -L, L);
+                float s1 = clamp((maxD - tc) * k, -L, L);
+                if (s1 > s0) {
+                    float len = (shaftSum(a, s1) - shaftSum(a, s0)) / k;
+                    float t = tc + 0.5 * (s0 + s1) / k;     // middle of the lit part
+                    vec3 wp = base + wDir * t;
+                    float wisp = valueNoise(vec2(dot(wp.xz, vec2(0.68, 0.73)) * 0.42 + tm * 0.07,
+                                                 wp.y * 0.26 + tm * 0.045) + h * 19.0);
+                    float heightFade = smoothstep(cameraPosition.y - 3.0, cameraPosition.y + 7.0, wp.y) * 0.75 + 0.25;
+                    float distFade = smoothstep(1.5, 5.5, t) * (1.0 - smoothstep(36.0, 48.0, t));
+                    float varS = 0.62 + 0.38 * fract(h * 17.3);
+                    acc += len * (0.50 + 0.62 * wisp) * heightFade * distFade * varS;
+                }
+            }
+        }
+        // on to the next cell the line crosses
+        tIn = min(tNext.x, tNext.y);
+        if (tIn >= maxD) break;
+        if (tNext.x < tNext.y) { cell.x += dirSign.x; tNext.x += tStep.x; }
+        else { cell.y += dirSign.y; tNext.y += tStep.y; }
+    }
+    if (acc <= 1e-4) return vec3(0.0);
+    float softAcc = acc / (1.0 + acc * 0.55);
+    return vec3(0.100, 0.130, 0.180) * (softAcc * enclosed * hall);
 }
 #endif
 #endif
@@ -1202,11 +1311,20 @@ void main() {
             if (dist < 96.0) fall = fallShape(data, viewPos, dist, extra.g, extra.r, mist);
             else fall = vec4(1.5, 0.0, 0.0, extra.g);
         #ifdef HAS_FALL_MIST
-            if (mist.x > 0.0 && dist < 64.0) {
+            if (mist.x > 0.0 && dist < 96.0) {
                 float sky = clamp((data.a - 0.15) / 0.3, 0.0, 1.0);
-                vec3 lit = getAmbientColor() * sky * 1.05 + getDirectLightColor() * sky * sky * 0.14 + getTorchLight(waterB(data).x) * 0.3 + waterMinLight(sky);
-                float m = clamp(mist.x, 0.0, 1.0);
-                outMist = vec4(m, m * dist / 64.0, m * clamp(mist.y / 64.0 + 0.5, 0.0, 1.0), m * clamp(luminance(lit) / 4.0, 0.0, 1.0));
+                float blM = waterB(data).x;
+                vec3 lit = getAmbientColor() * sky * 1.05 + getDirectLightColor() * sky * sky * 0.14 + getTorchLight(blM) * 0.3 + waterMinLight(sky);
+            #if OLD_HALLS > 0 && !defined NETHER && !defined END
+                if (hallMain > 0.0) {
+                    vec3 hwTorchM = HALL_FIRE * (luminance(getTorchLight(blM)) * 0.3 * hallReach(blM));
+                    vec3 hwMinM = vec3(0.006, 0.010, 0.018) + nightVision * vec3(0.25);
+                    vec3 hallLitM = (getAmbientColor() * sky * 1.05 + getDirectLightColor() * sky * sky * 0.14 + hwTorchM + hwMinM) * 0.50;
+                    lit = mix(lit, hallLitM, hallMain);
+                }
+            #endif
+                float m = clamp(mist.x, 0.0, 1.0) * (1.0 - smoothstep(80.0, 96.0, dist));
+                outMist = vec4(m, m * dist / 128.0, m * clamp(mist.y / 64.0 + 0.5, 0.0, 1.0), m * clamp(luminance(lit) / 4.0, 0.0, 1.0));
             }
         #endif
         }
@@ -1221,6 +1339,9 @@ void main() {
         // gbuffer now, and nothing else shaded them from below)
         float skyUW = clamp((data.a - 0.15) / 0.3, 0.0, 1.0);
         vec3 foamUW = vec3(0.84, 0.89, 0.92) * (getAmbientColor() * skyUW * skyUW + getTorchLight(waterB(data).x) * 0.3 + waterMinLight(skyUW));
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+        if (hallMain > 0.0) foamUW *= mix(vec3(1.0), vec3(0.32, 0.42, 0.40), hallMain);
+    #endif
         color = mix(color, foamUW, clamp(extra.r, 0.0, 1.0) * 0.6);
     }
 #endif
@@ -1327,6 +1448,7 @@ void main() {
     #if OLD_HALLS > 0
         if (hallMain > 0.0 && depth0 >= 0.56 && !farLand) {
             color = hallMist(color, viewPos, viewDir, dist, data, isWater, hallUpSurf, hallMain);
+            color += hallShafts(viewDir, dist, hallMain);
         }
     #endif
     #else
@@ -1336,6 +1458,9 @@ void main() {
         color = mix(color, fogCol, max(haze, border * border));
     #endif
     }
+#ifdef NETHER
+    else color = getSkyColor(viewDir);   // open sky: the colour fully hazed land has, or it stands out as a bright flat patch
+#endif
 
 #if !defined NETHER && !defined END
     if (depth0 >= 1.0 && !farLand && isEyeInWater == 0) {

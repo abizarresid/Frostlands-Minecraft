@@ -253,9 +253,10 @@ void main() {
             float corner = neutralTint ? clamp((1.0 - glcolor.g) * 2.1, 0.0, 1.0) : 0.0;
             float ceilW = smoothstep(-0.10, -0.70, geoWn.y);
             float shade = clamp(max(corner, ceilW * 0.85), 0.0, 1.0) * hall;
-            // Push corners and ceilings toward cool dark green-black, keeping a soft floor
-            lit *= mix(vec3(1.0), vec3(0.46, 0.72, 0.64), shade * 0.72);
-            lit = max(lit, albedo.rgb * vec3(0.008, 0.016, 0.014) * hall);
+            shade *= 1.0 - smoothstep(0.45, 0.70, lmcoord.x);   // (not where a lamp reaches)
+            // Push unlit corners and ceilings toward blue-black, keeping a soft floor
+            lit *= mix(vec3(1.0), vec3(0.40, 0.52, 0.72), shade * 0.80);
+            lit = max(lit, albedo.rgb * vec3(0.007, 0.011, 0.020) * hall);
         }
     }
     #endif

@@ -878,12 +878,20 @@ vec3 applyHallGrade(vec3 color, vec2 uv, float hall) {
     float keep = clamp(max(goldKeep, max(redKeep, tealKeep)) * smoothstep(0.005, 0.03, chroma), 0.0, 1.0);
 
     float l = luminance(color);
-    float sat = mix(mix(1.0, 0.74, hall), mix(1.0, 1.08, hall), keep);
+    float sat = mix(mix(1.0, 0.92, hall), mix(1.0, 1.08, hall), keep);
     color = max(mix(vec3(l), color, sat), 0.0);
 
-    // Subtle cool green-black shadow lean
-    float sh = 1.0 - smoothstep(0.02, 0.24, l);
-    color *= mix(vec3(1.0), vec3(0.90, 1.00, 0.96), sh * 0.45 * hall);
+    // Blue-black shadows
+    float sh = 1.0 - smoothstep(0.02, 0.22, l);
+    color *= mix(vec3(1.0), vec3(0.80, 0.90, 1.14), sh * 0.65 * hall);
+
+    // Deepen what no lamp reaches (the contrast is what makes it mysterious); lamp-warmed stone keeps its brightness.
+    // Judged on the screen's scale (colour is still linear here).
+    vec3 disp = pow(max(color, 0.0), vec3(1.0 / 2.2));
+    float dl = luminance(disp);
+    float fire = smoothstep(0.06, 0.30, (disp.r - disp.b) / max(max(disp.r, max(disp.g, disp.b)), 1e-4))
+               * smoothstep(0.08, 0.30, dl);
+    color *= pow(1.0 - 0.36 * hall * (1.0 - smoothstep(0.03, 0.36, dl)) * (1.0 - fire), 2.2);
 
     // Soft, barely visible vignette
     vec2 v = uv - 0.5;
@@ -957,7 +965,7 @@ void main() {
 #endif
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     float hall = hallAmount();
-    if (hall > 0.0) exposure *= mix(1.0, 0.86, hall * (1.0 - smoothstep(0.15, 0.65, eyeSky)));
+    if (hall > 0.0) exposure *= mix(1.0, 0.90, hall * (1.0 - smoothstep(0.15, 0.65, eyeSky)));
 #endif
     color *= exposure * EXPOSURE * 0.80;
 
