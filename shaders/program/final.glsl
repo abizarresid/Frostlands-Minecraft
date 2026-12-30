@@ -887,11 +887,12 @@ vec3 applyHallGrade(vec3 color, vec2 uv, float hall) {
 
     // Deepen what no lamp reaches (the contrast is what makes it mysterious); lamp-warmed stone keeps its brightness.
     // Judged on the screen's scale (colour is still linear here).
-    vec3 disp = pow(max(color, 0.0), vec3(1.0 / 2.2));
+    vec3 disp = sqrt(max(color, 0.0));
     float dl = luminance(disp);
     float fire = smoothstep(0.06, 0.30, (disp.r - disp.b) / max(max(disp.r, max(disp.g, disp.b)), 1e-4))
                * smoothstep(0.08, 0.30, dl);
-    color *= pow(1.0 - 0.36 * hall * (1.0 - smoothstep(0.03, 0.36, dl)) * (1.0 - fire), 2.2);
+    float deep = 1.0 - 0.36 * hall * (1.0 - smoothstep(0.03, 0.36, dl)) * (1.0 - fire);
+    color *= deep * deep;
 
     // Soft, barely visible vignette
     vec2 v = uv - 0.5;

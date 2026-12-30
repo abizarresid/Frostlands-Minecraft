@@ -424,7 +424,11 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     if (hall > 0.0 && top) mirrorIn = mix(mirrorIn, 1.0, hall * (1.0 - stream));
 #endif
-    vec4 reflClouds = mirror > 0.05 ? mix(vec4(0.0, 0.0, 0.0, 1.0), getReflectedClouds(R), mirrorIn) : vec4(0.0, 0.0, 0.0, 1.0);
+    float cloudMin = 0.05;
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    if (hall > 0.0 && hall * (1.0 - smoothstep(0.15, 0.85, eyeBrightnessSmooth.y / 240.0)) > 0.995) cloudMin = 2.0;
+#endif
+    vec4 reflClouds = mirror > cloudMin ? mix(vec4(0.0, 0.0, 0.0, 1.0), getReflectedClouds(R), mirrorIn) : vec4(0.0, 0.0, 0.0, 1.0);
     vec3 reflection = (getSkyColor(R) * reflClouds.a + reflClouds.rgb) * (skyLight * skyLight * 0.95 + 0.05);
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     if (hall > 0.0) reflection *= mix(1.0, 0.92, hall * (1.0 - skyLight * 0.6));
@@ -1026,32 +1030,8 @@ vec3 hallMist(vec3 color, vec3 viewPos, vec3 viewDir, float dist, vec4 data, boo
     float camFloor = cameraPosition.y - 1.62;
     float floorY = camFloor;
 
-    bool isFloorOrWater = (isWater && data.a > 0.5) || (upSurf > 0.70);
-    if (isFloorOrWater) {
-        floorY = min(worldPos.y, camFloor + 1.5);
-    } else if (dist < 48.0 && worldPos.y < camFloor + 3.5) {
-        // Two downward taps locate a floor or water surface within ~2 blocks below walls
-        float maxGap = max(3.5, dist * 0.25);
-        for (int k = 1; k <= 2; k++) {
-            vec3 q = pW - vec3(0.0, float(k) * 1.1, 0.0);
-            vec3 sq = viewToScreen((gbufferModelView * vec4(q, 1.0)).xyz);
-            if (sq.x > 0.005 && sq.x < 0.995 && sq.y > 0.005 && sq.y < 0.995) {
-                float td = textureLod(depthtex0, sq.xy, 0.0).r;
-                if (td >= 0.56 && td < 1.0) {
-                    vec3 tView = tapView(sq.xy, td);
-                    float tDist = length(tView);
-                    bool tapWater = textureLod(colortex1, sq.xy, 0.0).a > 0.5;
-                    if ((tapWater || tDist < dist - 0.15) && (dist - tDist) < maxGap) {
-                        vec3 tWorld = (gbufferModelViewInverse * vec4(tView, 1.0)).xyz + cameraPosition;
-                        if (tWorld.y <= worldPos.y + 0.1 && (worldPos.y - tWorld.y) < 2.6) {
-                            floorY = min(floorY, tWorld.y);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
+    // floors and water: their own height; walls and figures: the floor you stand on
+    if ((isWater && data.a > 0.5) || upSurf > 0.70) floorY = min(worldPos.y, camFloor + 1.5);
 
     float y0 = cameraPosition.y - floorY;
     float y1 = worldPos.y - floorY;
@@ -1075,12 +1055,9 @@ vec3 hallMist(vec3 color, vec3 viewPos, vec3 viewDir, float dist, vec4 data, boo
 
     vec3 wDir = mat3(gbufferModelViewInverse) * viewDir;
     float tm = mod(frameTimeCounter, 3600.0);
-    vec3 pA = cameraPosition + wDir * min(dist * 0.52, 20.0);
-    vec3 pB = cameraPosition + wDir * min(dist * 0.88, 36.0);
-    float n1 = valueNoise(pA.xz * 0.16 + vec2(tm * 0.045, -tm * 0.025) + pA.y * 0.08);
-    float n2 = valueNoise(pB.xz * 0.34 + vec2(-tm * 0.032, tm * 0.048) - pB.y * 0.11);
-    float patchW = smoothstep(0.18, 0.86, n1 * 0.62 + n2 * 0.38);
-    float wisp = mix(0.22, 1.25, patchW);
+    vec3 pA = cameraPosition + wDir * min(dist * 0.70, 28.0);
+    float n1 = valueNoise(pA.xz * 0.20 + vec2(tm * 0.045, -tm * 0.025) + pA.y * 0.08);
+    float wisp = mix(0.22, 1.25, smoothstep(0.22, 0.80, n1));
 
     float distGrow = smoothstep(1.6, 8.5, dist);
     float rawAmt = (1.0 - exp(-mistPath * 0.095 * wisp)) * distGrow;
@@ -1092,20 +1069,11 @@ vec3 hallMist(vec3 color, vec3 viewPos, vec3 viewDir, float dist, vec4 data, boo
     float eyeBlock = eyeBrightnessSmooth.x / 240.0;
     vec3 coolMist = vec3(0.060, 0.088, 0.135)
                   + getAmbientColor() * vec3(0.14, 0.20, 0.30) * (eyeSky * eyeSky * 0.50 + 0.05);
-    vec3 nearCol = (color
-                  + textureLod(colortex0, clamp(texcoord + vec2(0.020, 0.010), 0.001, 0.999), 0.0).rgb
-                  + textureLod(colortex0, clamp(texcoord - vec2(0.020, 0.010), 0.001, 0.999), 0.0).rgb) * 0.3333;
-    if (any(isnan(nearCol)) || any(isinf(nearCol))) nearCol = color;
-    float nLum = luminance(nearCol);
-    float warmScene = smoothstep(0.03, 0.24, nearCol.r - max(nearCol.g * 0.72, nearCol.b))
-                    * smoothstep(0.05, 0.24, nLum);
+    // warm where it lies over lamp-lit stone, and close by when you stand at a lamp
+    float warmScene = smoothstep(0.03, 0.24, color.r - max(color.g * 0.72, color.b))
+                    * smoothstep(0.05, 0.24, luminance(color));
     float warmCam = smoothstep(0.85, 0.96, eyeBlock) * (1.0 - smoothstep(4.0, 16.0, dist));
-#ifdef HAS_HEAT
-    float heatNear = smoothstep(0.01, 0.12, textureLod(colortex2, texcoord, heatLod(5.0)).b);
-    float warmAmt = clamp(max(max(warmScene, warmCam * 0.75), heatNear * 0.85), 0.0, 1.0);
-#else
     float warmAmt = clamp(max(warmScene, warmCam * 0.75), 0.0, 1.0);
-#endif
     vec3 warmMist = vec3(0.30, 0.150, 0.055);
     vec3 mistCol = mix(coolMist, warmMist, warmAmt * 0.82);
     return mix(color, mistCol, amt);
@@ -1379,6 +1347,9 @@ void main() {
         float sunset = getSunsetFactor(h);
         vec3 worldPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz + cameraPosition;
 
+    #if OLD_HALLS > 0
+        if (hallMain * (1.0 - smoothstep(0.15, 0.85, eyeSky)) < 0.995) {   // no open-air haze deep in Old Halls
+    #endif
     #if LOOK_STYLE == 1
         color = pnwAtmosphere(color, worldPos, viewDir, dist, eyeSky, h, sunset);
     #else
@@ -1415,6 +1386,9 @@ void main() {
         vec3 cloudCol = mix(vec3(0.004, 0.005, 0.007), vec3(luminance(getAmbientColor())) * vec3(0.90, 0.94, 1.0) * 1.5 + getDirectLightColor() * 0.10, max(eyeSky, 0.5));
         color = mix(color, cloudCol, peakCloud * 0.9);
         color = mix(color, hazeCol, haze);
+    #endif
+    #if OLD_HALLS > 0
+        }
     #endif
         // the edge of the loaded world: measured flat (chunks load in a square, not a sphere) and faded
         // into the sky colour behind it, so the end of the render distance melts into the horizon

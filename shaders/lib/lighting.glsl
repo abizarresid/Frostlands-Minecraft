@@ -134,7 +134,11 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 
     vec3 direct = vec3(0.0);
 #if !defined NETHER && !defined END
-    if (diffuse > 0.001) {
+    bool sunHere = diffuse > 0.001;
+#if OLD_HALLS > 0 && !defined END
+    if (hall > 0.0 && skyLight < 0.03) sunHere = false;   // no sun down here: don't pay for its shadows
+#endif
+    if (sunHere) {
         float shadow = 1.0;
     #ifndef NO_SHADOWS
         vec3 biasNormal = foliage ? mat3(gbufferModelViewInverse) * lightDir : worldNormal;
@@ -277,59 +281,56 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
         float dimMask = 1.0 - smoothstep(0.08, 0.45, luminance(direct + torch));
         lit += (vec3(0.008, 0.012, 0.019) + albedo * vec3(0.055, 0.075, 0.105)) * rim * (0.45 + 0.55 * dimMask) * hall;
     #endif
-        if (viewDist < 56.0) {
-            // Surface geometric normal and block-light gradient for directional highlights
-            vec3 gNraw = cross(hallDpx, hallDpy);
-            float gLen2 = dot(gNraw, gNraw);
-            vec3 gN = gLen2 > 1e-12 ? gNraw * inversesqrt(gLen2) : hallN;
-            if (dot(gN, hallN) < 0.0) gN = -gN;
-            vec3 c1 = cross(hallDpy, gN);
-            vec3 c2 = cross(gN, hallDpx);
-            vec3 lGrad = c1 * hallDlx + c2 * hallDly;
-            float gl = length(lGrad);
-            vec3 tangDir = gl > 1e-8 ? lGrad / gl : vec3(0.0);
-            float hasGrad = smoothstep(0.002, 0.025, gl / max(sqrt(gLen2), 1e-6));
-
-            // Fallback light vector leans across the surface opposite the view so damp floors catch grazing sheen
-            vec3 reflBias = normalize(vec3(-Vw.x, 0.52, -Vw.z) + vec3(0.0, 1e-4, 0.0));
-            vec3 Lgrad = normalize(gN * 0.48 + tangDir * 0.88);
-            vec3 Lfire = normalize(mix(reflBias, Lgrad, hasGrad));
-
-            vec3 H = normalize(Lfire + Vw);
-            float NdotH = max(dot(hallN, H), 0.0);
-            float fres = 0.04 + 0.96 * pow(1.0 - NdotV, 4.0);
-            float specFade = (1.0 - smoothstep(32.0, 56.0, viewDist)) * hall;
-
+        // highlights are for gold and damp floors only: find out who needs them before doing the sums
+        if (viewDist < 48.0) {
             float goldMask = smoothstep(0.08, 0.24, albedo.r)
                            * smoothstep(0.03, 0.12, albedo.g)
                            * smoothstep(0.28, 0.62, albedo.g / max(albedo.r, 1e-4))
                            * (1.0 - smoothstep(0.88, 1.05, albedo.g / max(albedo.r, 1e-4)))
                            * (1.0 - smoothstep(0.10, 0.26, albedo.b / max(albedo.g, 1e-4)));
-            if (lm.x > 0.06 && goldMask > 0.001) {
-                vec3 goldSpec = vec3(1.0, 0.80, 0.34) * (pow(NdotH, 24.0) * 0.95 + pow(NdotH, 7.0) * 0.28)
-                              * (0.45 + 0.55 * fres) * goldMask * 1.45;
-                lit += torch * goldSpec * specFade;
-            }
-
+            if (lm.x <= 0.06) goldMask = 0.0;
+            float wetFloor = 0.0;
     #ifdef TERRAIN
-            // Damp patches on up-facing stone floors: darker diffuse + readable grazing sheen catching warm light
-            float upFloor = smoothstep(0.60, 0.90, gN.y);
-            if (upFloor > 0.001) {
+            // damp patches on up-facing grey stone
+            if (hallN.y > 0.75) {
                 float maxC = max(albedo.r, max(albedo.g, albedo.b));
                 float minC = min(albedo.r, min(albedo.g, albedo.b));
-                float satC = (maxC - minC) / max(maxC, 1e-4);
-                float stoneMask = (1.0 - smoothstep(0.18, 0.38, satC))
+                float stoneMask = (1.0 - smoothstep(0.18, 0.38, (maxC - minC) / max(maxC, 1e-4)))
                                 * smoothstep(0.012, 0.055, maxC)
                                 * (1.0 - smoothstep(0.55, 0.80, maxC));
                 if (stoneMask > 0.001) {
                     vec3 wpS = playerPos + cameraPosition;
-                    float d1 = valueNoise(wpS.xz * 0.19 + vec2(wpS.y * 0.13, -wpS.y * 0.09));
-                    float d2 = valueNoise(wpS.xz * 0.52 + vec2(11.3, 7.1));
-                    float damp = smoothstep(0.34, 0.68, d1 * 0.68 + d2 * 0.32);
-                    float wetFloor = stoneMask * upFloor * damp;
-                    // Damp stone patches darken diffuse albedo
+                    float d1 = valueNoise(wpS.xz * 0.23 + vec2(wpS.y * 0.13, -wpS.y * 0.09));
+                    wetFloor = stoneMask * smoothstep(0.36, 0.66, d1);
+                }
+            }
+    #endif
+            if (goldMask > 0.001 || wetFloor > 0.001) {
+                // the firelight's direction on this surface, from the block-light gradient
+                vec3 gNraw = cross(hallDpx, hallDpy);
+                float gLen2 = dot(gNraw, gNraw);
+                vec3 gN = gLen2 > 1e-12 ? gNraw * inversesqrt(gLen2) : hallN;
+                if (dot(gN, hallN) < 0.0) gN = -gN;
+                vec3 lGrad = cross(hallDpy, gN) * hallDlx + cross(gN, hallDpx) * hallDly;
+                float gl = length(lGrad);
+                vec3 tangDir = gl > 1e-8 ? lGrad / gl : vec3(0.0);
+                float hasGrad = smoothstep(0.002, 0.025, gl / max(sqrt(gLen2), 1e-6));
+
+                // Fallback light vector leans across the surface opposite the view so damp floors catch grazing sheen
+                vec3 reflBias = normalize(vec3(-Vw.x, 0.52, -Vw.z) + vec3(0.0, 1e-4, 0.0));
+                vec3 Lfire = normalize(mix(reflBias, normalize(gN * 0.48 + tangDir * 0.88), hasGrad));
+                float NdotH = max(dot(hallN, normalize(Lfire + Vw)), 0.0);
+                float fres = 0.04 + 0.96 * pow(1.0 - NdotV, 4.0);
+                float specFade = (1.0 - smoothstep(32.0, 48.0, viewDist)) * hall;
+
+                if (goldMask > 0.001) {
+                    vec3 goldSpec = vec3(1.0, 0.80, 0.34) * (pow(NdotH, 24.0) * 0.95 + pow(NdotH, 7.0) * 0.28)
+                                  * (0.45 + 0.55 * fres) * goldMask * 1.45;
+                    lit += torch * goldSpec * specFade;
+                }
+                if (wetFloor > 0.001) {
+                    // damp stone: darker, with a grazing sheen that catches the room and the fires
                     lit *= 1.0 - wetFloor * 0.34 * specFade;
-                    // Grazing-angle sheen catching ambient hall bounce and warm firelight
                     float graze = pow(1.0 - NdotV, 3.0);
                     float wetLobe = pow(NdotH, 10.0) * 0.32 + pow(NdotH, 28.0) * 0.72;
                     vec3 envSheen = vec3(0.050, 0.072, 0.115) * (0.35 + 0.65 * lm.x) * graze;
@@ -337,7 +338,6 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
                     lit += (envSheen + fireSheen) * wetFloor * specFade;
                 }
             }
-    #endif
         }
     }
 #endif
