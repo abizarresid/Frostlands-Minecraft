@@ -221,14 +221,19 @@ vec4 waterfallSheet(vec3 wp, vec3 F, float dist) {
     float tm = mod(frameTimeCounter, 3600.0);
     float along = dot(wp, F);
     float u = dot(wp - F * along, vec3(1.0, 0.0, 1.0));
+#ifdef HAS_FALL_DETAIL
+    const float LONG = 0.070, FINE = 0.12;                          // longer streaks
+#else
+    const float LONG = 0.10, FINE = 0.20;
+#endif
     float v1 = along - tm * WATERFALL_SPEED;                        // the body of the fall
     float v2 = along - tm * WATERFALL_SPEED * 1.6;                  // thin strands, falling faster
     float near = smoothstep(96.0, 28.0, dist);                      // the thin strands shimmer far away: fade them
     float warp = (valueNoise(vec2(u * 0.7, v1 * 0.09)) - 0.5) * 0.5;
-    vec3 big = valueNoiseD(vec2((u + warp) * 2.6, v1 * 0.10));      // broad ropes ~0.4 block across, ~10 long
+    vec3 big = valueNoiseD(vec2((u + warp) * 2.6, v1 * LONG));      // broad ropes ~0.4 block across, ~10 long
     float strand = 0.5;
     if (near > 0.0) {
-        float fn = valueNoise(vec2((u + warp * 0.6) * 8.0 + 13.7, v2 * 0.20));
+        float fn = valueNoise(vec2((u + warp * 0.6) * 8.0 + 13.7, v2 * FINE));
         strand = 1.0 - abs(fn * 2.0 - 1.0);                         // ridges: thin bright lines
         strand = mix(0.5, strand * strand * 1.25, near);
     }

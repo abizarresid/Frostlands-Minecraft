@@ -23,6 +23,8 @@ uniform sampler2D colortex4;   // Light Rays (composite1)
 #endif
 #if defined LIGHT_PILLARS && !defined NETHER && !defined END
 uniform sampler2D depthtex0;
+#elif defined HAS_FALL_MIST
+uniform sampler2D depthtex0;
 #endif
 
 in vec2 texcoord;
@@ -852,6 +854,10 @@ vec3 applyLook(vec3 color, vec2 uv) {
 #endif
 }
 
+#ifdef HAS_FALL_MIST
+#include "/lib/mist.glsl"
+#endif
+
 void main() {
 #ifdef FROST_EDGES
     // frost at the screen edges: what's behind it is seen as if through frosted glass
@@ -876,6 +882,10 @@ void main() {
         r += texture(colortex4, texcoord + vec2(-px.x, -px.y)).rgb;
         color += max(r / 6.0, 0.0);
     }
+#endif
+
+#ifdef HAS_FALL_MIST
+    if (isEyeInWater == 0) color = fallMist(color, texcoord);
 #endif
 
     // soft, wide bloom

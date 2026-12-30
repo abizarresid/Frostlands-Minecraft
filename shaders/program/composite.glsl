@@ -5,6 +5,8 @@ const int colortex0Format = RGBA16F;
 const int colortex1Format = RGBA16;
 const bool colortex1Clear = true;
 const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
+const int colortex6Format = RGBA16;     // the mist source at the foot of falls (every pixel written here; final blurs it)
+const bool colortex6Clear = false;
 const int colortex2Format = RGBA16;     // 16 bit: faint heat and its distance survive the mip levels
 const bool colortex2Clear = true;
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
@@ -111,7 +113,12 @@ in vec2 texcoord;
 #include "/lib/heat.glsl"
 #endif
 
+#ifdef HAS_FALL_MIST
+/* RENDERTARGETS: 0,6 */
+layout(location = 1) out vec4 outMist;   // the foot of a tall fall, for final's mist
+#else
 /* RENDERTARGETS: 0 */
+#endif
 layout(location = 0) out vec4 outColor;
 
 // Screen-space reflection against the opaque depth buffer
@@ -406,6 +413,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     vec3 result = mix(body, reflection, fresnel);
 #ifdef WATERFALL_SHEET
     vec3 behind = refracted;   // the scene behind a falling sheet (for its soft edges, below)
+    vec3 through = vec3(0.0);  // light shining through a falling sheet
     if (!top) {
         // r2: the glassy part of a fall is a tongue of green water: the wall behind shows through dimmed and tinted,
         // darker where it's thick (the middle) and clearer at the thin outer edges; the old body was a pale wash of the
@@ -419,6 +427,17 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // the lip: the water curving over the edge catches the sky in a bright band
         float rim = (1.0 - smoothstep(0.0, 0.35, fall.x)) * (1.0 - 0.6 * fall.y) * (0.35 + 0.9 * fall.w);
         result += reflection * rim * 0.10 + sheetLight * rim * 0.08;
+    #ifdef HAS_FALL_DETAIL
+        // falling water is full of air, not clear glass: a pale blue body that builds as it drops, so the gaps between
+        // the streaks read as water and not as the wall behind
+        float aired = mix(0.30, 1.0, fAer) * (1.0 - 0.75 * fall.y);
+        result = mix(result, vec3(0.16, 0.34, 0.52) * sheetLight * (0.70 + 0.70 * fall.w), aired * 0.60);
+        // and it lets light through: looking toward the sun or moon through a fall, it glows
+        float mu = max(dot(viewDir, normalize(shadowLightPosition)), 0.0);
+        float open = smoothstep(0.1, 0.6, skyLight);
+        through = sunCol * vec3(0.60, 0.85, 1.0) * (0.05 * mu * mu + 0.22 * pow(mu, 8.0)) * (0.3 + fall.w) * (1.0 - 0.5 * fall.y) * open
+                + getAmbientColor() * vec3(0.035, 0.060, 0.085) * skyLight * fall.w;
+    #endif
     }
 #endif
     result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), rough, mix(6.0, 2.0, moving)) * (1.0 - foam);
@@ -440,6 +459,10 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
             // its strands aren't all equally lit: brighter along the thick ropes, greyer between (the strand field)
             foamCol *= mix(0.74 + 0.50 * fall.w, 1.0, fall.z) * (1.10 + 0.45 * fall.z);
             foamCover = 0.95;
+        #ifdef HAS_FALL_DETAIL
+            // blue in the thinner white, bright in the heart of each streak (the foot stays white)
+            foamCol *= mix(mix(vec3(0.66, 0.82, 1.04), vec3(1.08), smoothstep(0.44, 0.80, fall.w)), vec3(1.0), fall.z);
+        #endif
         }
     #endif
         result = mix(result, foamCol, foam * foamCover);
@@ -451,6 +474,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // (r2: wider, and white water fades too: the side of a stream seen edge-on was a pale glass panel)
         float edgeSoft = smoothstep(0.0, 0.45, cosTheta);
         result = mix(behind, result, mix(edgeSoft, 1.0, clamp(foam, 0.0, 1.0) * 0.35));
+        result += through * edgeSoft;
     } else if (fall.x > 0.0) {
         // mist over the water where a fall lands: a soft bright haze, not patchy like the foam
         vec3 mistCol = vec3(0.80, 0.86, 0.90) * (getAmbientColor() * skyLight * 1.05 + sunCol * surfShadow * 0.25 + getTorchLight(blockLight) * 0.3 + waterMinLight(skyLight));
@@ -508,7 +532,8 @@ float sheetTap(vec3 q) {
 
 // foam: in, gbuffers_water's white water (fallback); out, the white water for this point of the fall.
 // field: the strand field (colortex2 g). Returns renderWater's fall vector.
-vec4 fallShape(vec4 data, vec3 viewPos, float dist, float field, inout float foam) {
+// mist: out, for a tall fall's foot: x how much mist starts here, y the height it lands at (from the eye)
+vec4 fallShape(vec4 data, vec3 viewPos, float dist, float field, inout float foam, inout vec2 mist) {
     vec3 pW = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
     vec3 wp = pW + cameraPosition;
     float tm = mod(frameTimeCounter, 3600.0);
@@ -545,9 +570,20 @@ vec4 fallShape(vec4 data, vec3 viewPos, float dist, float field, inout float foa
     // darker gaps; less of it, and fainter, toward the thin edges
     float aer = smoothstep(0.1, 2.4, topDist);
     // (crisp strands, not a soft partial white: a thin milky veil over the whole face read as frosted glass)
+#ifdef HAS_FALL_DETAIL
+    float thr = mix(0.73, 0.41, aer);
+#else
     float thr = mix(0.74, 0.44, aer);
+#endif
     float white = smoothstep(thr - 0.07, thr + 0.07, field) * mix(0.80, 0.95, aer) * WATERFALL_FOAM;
     white *= 1.0 - 0.85 * thin;
+  #ifdef HAS_FALL_DETAIL
+    // the lip: a soft roll of foam where the water tips over, only where it really goes on down (not on a stream's steps)
+    if (topDist < 0.5 && sheetTap(pW - vec3(0.0, 1.25, 0.0)) == 1.0) {
+        float roll = valueNoise(vec2(dot(wp, A) * 4.0, (wp.y + tm * WATERFALL_SPEED * 0.45) * 2.5));
+        white = max(white, (1.0 - smoothstep(0.04, 0.34 + 0.16 * roll, topDist)) * (0.45 + 0.45 * roll) * (1.0 - 0.6 * thin) * WATERFALL_FOAM);
+    }
+  #endif
 #else
     float white = foam;   // (Minecraft's own texture: gbuffers_water's white water as it was)
 #endif
@@ -580,6 +616,10 @@ vec4 fallShape(vec4 data, vec3 viewPos, float dist, float field, inout float foa
         float spray = (1.0 - smoothstep(0.3, 2.6, land)) * (0.35 + 0.40 * plume) * drop;
         white = max(white, max(foot * (1.0 + 0.3 * noise), spray) * WATERFALL_SPLASH);
         glow = max(foot, spray * 0.6) * WATERFALL_SPLASH;
+    #ifdef HAS_FALL_MIST
+        // mist only from a drop of two blocks or more: stream steps and spills stay calm
+        mist = vec2(glow * smoothstep(1.3, 2.5, topDist + min(land, 2.0)), pW.y - min(land, 2.0));
+    #endif
     }
     foam = clamp(white, 0.0, 1.0);
     return vec4(topDist, thin, glow, field);
@@ -907,6 +947,9 @@ vec3 pnwAtmosphere(vec3 color, vec3 worldPos, vec3 viewDir, float dist, float ey
 
 void main() {
     float depth0 = texture(depthtex0, texcoord).r;
+#ifdef HAS_FALL_MIST
+    outMist = vec4(0.0);
+#endif
     // the picture can be wobbled a little: gently under water, and by the hot air above nearby lava
     vec2 colorUV = texcoord;
 #ifdef UNDERWATER_WOBBLE
@@ -1008,11 +1051,20 @@ void main() {
         if (extra.a > 0.5 && data.a > 0.5) stream = clamp((extra.a - 0.51) / 0.49, 0.0, 1.0);
     #endif
         vec4 fall = vec4(0.0);
+        vec2 mist = vec2(0.0);
         if (data.a > 0.5) fall.x = extra.g;                          // mist where a fall lands
         else if (extra.a > 0.5) {
             // a falling sheet: glassy over the lip, white as it falls, thin at its edges, boiling at its foot
-            if (dist < 96.0) fall = fallShape(data, viewPos, dist, extra.g, extra.r);
+            if (dist < 96.0) fall = fallShape(data, viewPos, dist, extra.g, extra.r, mist);
             else fall = vec4(1.5, 0.0, 0.0, extra.g);
+        #ifdef HAS_FALL_MIST
+            if (mist.x > 0.0 && dist < 64.0) {
+                float sky = clamp((data.a - 0.15) / 0.3, 0.0, 1.0);
+                vec3 lit = getAmbientColor() * sky * 1.05 + getDirectLightColor() * sky * sky * 0.14 + getTorchLight(waterB(data).x) * 0.3 + waterMinLight(sky);
+                float m = clamp(mist.x, 0.0, 1.0);
+                outMist = vec4(m, m * dist / 64.0, m * clamp(mist.y / 64.0 + 0.5, 0.0, 1.0), m * clamp(luminance(lit) / 4.0, 0.0, 1.0));
+            }
+        #endif
         }
     #if WATER_JOINS > 0
         if (extra.a > 0.5 && dist < 64.0) waterJoins(data, extra.r, viewPos, depth0, dist, stream);
