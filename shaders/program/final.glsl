@@ -20,6 +20,7 @@ uniform sampler2D colortex0;
 #if defined LIGHT_RAYS && defined SHADOWS && !defined NETHER && !defined END
     #define HAS_LIGHT_RAYS
 uniform sampler2D colortex4;   // Light Rays (composite1)
+uniform sampler2D colortex7;   // Golden Grove sunbeams (composite2)
 #endif
 #if defined LIGHT_PILLARS && !defined NETHER && !defined END
 uniform sampler2D depthtex0;
@@ -933,6 +934,31 @@ void main() {
     }
 #endif
 
+#if GOLDEN_GROVE > 1 && defined LIGHT_RAYS && defined SHADOWS && !defined NETHER && !defined END
+    {
+        // Golden Grove sunbeams (composite2, a quarter of the size): softened, and given to the air of far things and
+        // the sky, hardly to what is close
+        float gk = groveK();
+        if (gk > 0.0 && isEyeInWater == 0 && sunPosition.z < 0.0) {
+            float depth = texture(depthtex0, texcoord).r;
+            if (depth >= 0.56) {
+                vec2 px = 3.0 / vec2(viewWidth, viewHeight);
+                vec2 b = texture(colortex7, texcoord).rg * 2.0;
+                b += texture(colortex7, texcoord + vec2( px.x,  px.y)).rg;
+                b += texture(colortex7, texcoord + vec2(-px.x,  px.y)).rg;
+                b += texture(colortex7, texcoord + vec2( px.x, -px.y)).rg;
+                b += texture(colortex7, texcoord + vec2(-px.x, -px.y)).rg;
+                b /= 6.0;
+                float air = depth >= 1.0 ? 0.45 : 0.85 * smoothstep(16.0, 85.0, length(screenToView(texcoord, depth)));
+                float h = getSunHeight();
+                vec3 tint = mix(vec3(1.0, 0.78, 0.44), vec3(1.0, 0.90, 0.68), groveHigh(h));
+                color += tint * (b.r * air + b.g) * (eyeBrightnessSmooth.y / 240.0) * smoothstep(0.0, 0.06, h)
+                       * mix(0.40, 0.18, groveHigh(h)) * gk;
+            }
+        }
+    }
+#endif
+
 #ifdef HAS_FALL_MIST
     if (isEyeInWater == 0) color = fallMist(color, texcoord);
 #endif
@@ -985,11 +1011,11 @@ void main() {
         float gl = luminance(color);
         float k = 1.0 + 0.70 * gk * (1.0 - 0.65 * groveHigh(getSunHeight()));
         const float PIVOT = 0.58;
-        if (gl < PIVOT) color *= pow(max(gl, 1e-5) / PIVOT, k - 1.0);
+        if (gl < PIVOT) color *= pow(max(gl, 0.075) / PIVOT, k - 1.0);
         gl = luminance(color);
         float leaf = smoothstep(0.0, 0.05, color.g - max(color.r * 0.92, color.b));
         color = max(mix(vec3(gl), color, 1.0 + (0.05 + 0.22 * leaf) * gk), 0.0);
-        color *= mix(vec3(1.0), mix(vec3(0.90, 1.03, 0.98), vec3(1.04, 1.00, 0.91), smoothstep(0.03, 0.35, gl)), gk);
+        color *= mix(vec3(1.0), mix(vec3(0.90, 1.03, 0.98), vec3(1.05, 0.985, 0.91), smoothstep(0.03, 0.35, gl)), gk);
     }
 #endif
 #if OLD_HALLS > 0 && !defined NETHER && !defined END

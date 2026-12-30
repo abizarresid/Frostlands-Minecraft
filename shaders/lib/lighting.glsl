@@ -152,6 +152,9 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
             // sun shining through leaves, brightest looking toward it
             float through = pow(max(dot(normalize(playerPos), mat3(gbufferModelViewInverse) * lightDir), 0.0), 10.0);
             direct *= mix(vec3(1.0), vec3(0.94, 1.10, 0.74) * (0.74 + 0.80 * through), gk);
+        } else if (gk > 0.0) {
+            // faces and edges that only just catch a low sun take more of its gold
+            direct *= mix(1.0, inversesqrt(max(diffuse, 0.12)), 0.45 * smoothstep(0.10, 0.45, gk) * (1.0 - groveHigh(getSunHeight())));
         }
     }
 #endif
@@ -165,6 +168,27 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 #endif
 
     vec3 torch = getTorchLight(lm.x);
+#if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
+    // Golden Grove: near leaves, vines and grass stay green (by their id, or by a clearly green colour: vines, moss,
+    // grass blocks), fading out from 40 to 100 blocks so far trees in the haze stay golden; nothing at night
+    float greenW = 0.0;
+    float groveL = groveK();
+    if (groveL > 0.0) {
+        float greenness = albedo.g / max(max(albedo.r, albedo.b), 0.001);
+        greenW = (foliage ? smoothstep(0.80, 1.05, greenness) : smoothstep(1.10, 1.40, greenness))
+               * (1.0 - smoothstep(40.0, 100.0, length(playerPos))) * smoothstep(0.10, 0.45, groveL);
+    }
+    torch *= mix(vec3(1.0), vec3(2.0, 1.55, 1.05), groveL * smoothstep(0.15, 0.65, lm.x) * (1.0 - greenW));   // fire warms the stone round it
+    if (groveL > 0.0) {
+        // and warm light off the sky lifts what stands in shade, stone more than greenery, so faces turned from the
+        // sun stay readable; roofed places (little sky light) stay dark
+        float shade = 1.0 - clamp(luminance(direct) / max(luminance(getDirectLightColor()), 0.001), 0.0, 1.0);
+        float greenish = foliage ? 1.0 : smoothstep(1.10, 1.40, albedo.g / max(max(albedo.r, albedo.b), 0.001));
+        vec3 bounce = mix(vec3(1.72, 1.52, 1.27), vec3(1.34, 1.28, 1.12), greenish);
+        skyAmbient *= mix(vec3(1.0), bounce, shade * smoothstep(0.10, 0.45, groveL) * (1.0 - 0.6 * groveHigh(getSunHeight()))
+                                             * smoothstep(0.30, 0.85, skyLight));
+    }
+#endif
 #ifdef TWINKLE_LIGHTS
     float twinkle = 1.0;
     if (id == ID_TWINKLE) {
@@ -273,6 +297,16 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     }
     #endif
     vec3 lit = albedo * (direct + skyAmbient + torch + minLight);
+#endif
+#if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
+    if (greenW > 0.0) {
+        // take the gold back out of the green things, at the same brightness; a gold rim stays where the sun shines through
+        float rim = pow(max(dot(normalize(playerPos), mat3(gbufferModelViewInverse) * lightDir), 0.0), 10.0)
+                  * smoothstep(0.0, 0.2, luminance(direct));
+        vec3 green = lit * vec3(0.58, 1.06, 1.00);
+        green *= luminance(lit) / max(luminance(green), 1e-6);
+        lit = mix(lit, green, greenW * (1.0 - 0.75 * rim));
+    }
 #endif
 
 #if OLD_HALLS > 0 && !defined NETHER && !defined END

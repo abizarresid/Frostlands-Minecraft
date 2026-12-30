@@ -26,9 +26,6 @@ float groveK() {
     float h = getSunHeight();
     float k = mix(0.07, mix(1.0, GROVE_NOON, smoothstep(0.35, 0.80, h)), smoothstep(-0.14, 0.03, h));
     k *= (1.0 - 0.8 * rainStrength) * (1.0 - hallAmount());
-    #if GOLDEN_GROVE == 1
-    k *= 0.55;
-    #endif
     return clamp(hGrove, 0.0, 1.0) * k;
 #endif
 }
@@ -1525,10 +1522,10 @@ vec3 getSkyColor(vec3 dir) {
     if (gk > 0.0) {
         // warm cream overhead to pale apricot at the horizon, gold around the sun: no pink, no violet
         float hi = groveHigh(h);
-        vec3 gZen = mix(vec3(0.26, 0.31, 0.43), vec3(0.19, 0.36, 0.60), hi);
-        vec3 gHor = mix(vec3(0.80, 0.56, 0.37), vec3(0.80, 0.68, 0.44), hi);
-        vec3 gSky = mix(gHor, gZen, smoothstep(0.0, 0.50, yy));
-        gSky += mix(vec3(1.0, 0.78, 0.52), vec3(1.0, 0.90, 0.66), hi) * (pow(g, 5.0) * 0.34 + pow(g, 48.0) * 0.75);
+        vec3 gZen = mix(vec3(0.26, 0.31, 0.43), vec3(0.12, 0.31, 0.70), hi);
+        vec3 gHor = mix(vec3(0.82, 0.56, 0.35), vec3(0.68, 0.70, 0.62), hi);
+        vec3 gSky = mix(mix(gHor, mix(vec3(0.60, 0.53, 0.40), vec3(0.40, 0.505, 0.66), hi), smoothstep(0.0, 0.24, yy)), gZen, smoothstep(0.20, 0.65, yy));
+        gSky += mix(vec3(1.0, 0.76, 0.43), vec3(1.0, 0.90, 0.66), hi) * (pow(g, 5.0) * 0.34 + pow(g, 48.0) * 0.75);
         if (y < 0.0) gSky *= 1.0 - 0.45 * smoothstep(0.0, 0.35, -y);
         sky = mix(sky, gSky, gk * smoothstep(-0.14, 0.05, h));
     }
@@ -1663,10 +1660,10 @@ vec4 getFlatClouds(vec3 viewDir) {
     float gk = groveK();
     if (gk > 0.0) {
         float hi = groveHigh(getSunHeight());
-        vec3 shade = mix(vec3(0.36, 0.31, 0.36), vec3(0.50, 0.55, 0.62), hi);
-        vec3 warm = mix(vec3(1.25, 0.74, 0.40), vec3(1.10, 1.00, 0.80), hi) * (1.0 + 0.9 * pow(max(mu, 0.0), 4.0));
+        vec3 shade = mix(vec3(0.37, 0.34, 0.32), vec3(0.40, 0.52, 0.76), hi);
+        vec3 warm = mix(vec3(1.22, 0.84, 0.42), vec3(1.10, 1.00, 0.80), hi) * (1.0 + 0.9 * pow(max(mu, 0.0), 4.0));
         col = mix(col, mix(shade, warm, smoothstep(0.55, 0.98, lit)), gk);
-        density *= 1.0 - 0.25 * gk;
+        density *= 1.0 - (0.25 + 0.25 * hi) * gk;
     }
 
     float fade = exp(-t * 0.00030) * smoothstep(0.015, 0.09, dir.y);

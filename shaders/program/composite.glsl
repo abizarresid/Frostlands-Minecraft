@@ -434,7 +434,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     if (hall > 0.0) reflection *= mix(1.0, 0.92, hall * (1.0 - skyLight * 0.6));
 #endif
 #if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
-    reflection *= mix(vec3(1.0), vec3(0.82, 0.98, 0.84), groveK());   // Golden Grove: dark teal water, not a pale mirror
+    reflection *= mix(vec3(1.0), vec3(1.10, 1.25, 1.10), groveK());   // Golden Grove: dark teal water, not a pale mirror
 #endif
 #ifdef WATER_REFLECTIONS
     vec2 hitUV;
@@ -470,6 +470,15 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     rough = max(rough, moving * clamp(dist * 0.006, 0.0, 0.3));       // further off, each pixel covers more ripples
     fresnel *= 1.0 - 0.8 * clamp(foam, 0.0, 1.0) * moving;             // froth scatters instead of mirroring the sky
     vec3 result = mix(body, reflection, fresnel);
+    // Golden Grove falls: soft and see-through, white only at the lip, at broken edges and where they boil at the foot
+    float fallG = 0.0, fallWhite = 1.0, streak = 1.0;
+#if GOLDEN_GROVE > 0 && !defined NETHER && !defined END && defined WATERFALL_SHEET
+    if (!top) {
+        fallG = smoothstep(0.10, 0.45, groveK());
+        fallWhite = max(1.0 - smoothstep(0.12, 0.60, fall.x), max(fall.z, 0.7 * smoothstep(0.45, 0.90, fall.y)));
+        streak = smoothstep(0.34, 0.72, fall.w);
+    }
+#endif
 #ifdef WATERFALL_SHEET
     vec3 behind = refracted;   // the scene behind a falling sheet (for its soft edges, below)
     vec3 through = vec3(0.0);  // light shining through a falling sheet
@@ -484,7 +493,8 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     #if OLD_HALLS > 0 && !defined NETHER && !defined END
         if (hall > 0.0) sheetLight *= mix(1.0, 0.70, hall);
     #endif
-        vec3 glass = refracted * mix(vec3(1.0), vec3(0.20, 0.40, 0.38), thick) + vec3(0.035, 0.10, 0.10) * sheetLight * thick;
+        vec3 glass = refracted * mix(vec3(1.0), mix(vec3(0.20, 0.40, 0.38), vec3(0.49, 0.65, 0.74), fallG), thick)
+                   + vec3(0.035, 0.10, 0.10) * sheetLight * thick;
         result = mix(glass, reflection, fresnel);
         // the lip: the water curving over the edge catches the sky in a bright band
         float rim = (1.0 - smoothstep(0.0, 0.35, fall.x)) * (1.0 - 0.6 * fall.y) * (0.35 + 0.9 * fall.w);
@@ -493,7 +503,8 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // falling water is full of air, not clear glass: a pale blue body that builds as it drops, so the gaps between
         // the streaks read as water and not as the wall behind
         float aired = mix(0.30, 1.0, fAer) * (1.0 - 0.75 * fall.y);
-        result = mix(result, vec3(0.16, 0.34, 0.52) * sheetLight * (0.30 + 1.40 * fall.w), aired * 0.62);
+        result = mix(result, mix(vec3(0.16, 0.34, 0.52), vec3(0.21, 0.37, 0.47), fallG) * sheetLight * (0.30 + 1.40 * fall.w), aired * mix(0.62, 0.46, fallG));
+        result *= mix(1.0, mix(0.58, 0.90, streak), fallG);   // darker streaks between the ropes
         // and it lets light through: looking toward the sun or moon through a fall, it glows
         float mu = max(dot(viewDir, normalize(shadowLightPosition)), 0.0);
         float open = smoothstep(0.1, 0.6, skyLight);
@@ -502,7 +513,16 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
     #endif
     }
 #endif
-    result += vec3(0.034, 0.052, 0.030) * groveK() * skyLight * (1.0 - stream);   // Golden Grove: a dark teal body to the water
+    result += vec3(0.040, 0.072, 0.054) * groveK() * skyLight * (1.0 - stream);   // Golden Grove: a dark teal body to the water
+#if GOLDEN_GROVE > 0 && !defined NETHER && !defined END
+    if (top && groveK() > 0.0 && dist < 90.0) {
+        // little gold sparkles on the ripples toward the sun
+        vec2 wq = playerPos.xz + cameraPosition.xz;
+        float tw = valueNoise(wq * vec2(4.0, 7.0) + vec2(frameTimeCounter * 0.9, -frameTimeCounter * 1.3));
+        float toward = pow(max(dot(R, normalize(sunPosition)), 0.0), 5.0);
+        result += sunCol * smoothstep(0.80, 0.95, tw) * toward * (0.12 + 0.30 * surfShadow) * (1.0 - smoothstep(50.0, 90.0, dist)) * groveK();
+    }
+#endif
     float gold = 1.0 + 3.5 * groveK();   // Golden Grove: gold glints on the water
     result += sunCol * surfShadow * sunGlint(n, viewDir, normalize(shadowLightPosition), rough * gold, mix(6.0, 2.0, moving) * gold) * gold * (1.0 - foam);
     // whitecaps, breaking surf and waterfalls: white water, lit like snow
@@ -539,6 +559,12 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
             }
         }
     #endif
+        if (fallG > 0.0) {
+            // grey-blue in the sheet, a little warm on the side toward the sun; the light follows the shade it stands in
+            foamCol *= mix(vec3(1.0), mix(vec3(0.43, 0.56, 0.73), vec3(0.92), fallWhite), fallG);
+            foamCol *= mix(vec3(1.0), vec3(1.14, 1.00, 0.82), fallG * surfShadow * max(dot(wn, normalize(mat3(gbufferModelViewInverse) * shadowLightPosition)), 0.0));
+            foamCover *= mix(1.0, mix(mix(0.22, 0.62, streak), 1.0, fallWhite), fallG);
+        }
         result = mix(result, foamCol, foam * foamCover);
     }
 #ifdef WATERFALL_SHEET
@@ -1405,9 +1431,9 @@ void main() {
             // Golden Grove, instead of the open-air haze: thin gold air, thick toward the sun and clear away from it
             float toSun = pow(max(dot(viewDir, normalize(sunPosition)), 0.0), 4.0);
             float hi = groveHigh(h);
-            float amount = (1.0 - exp(-max(dist - mix(34.0, 12.0, hi), 0.0) * (0.0012 + 0.0105 * toSun) * mix(1.0, 0.4, hi))) * (0.45 + 0.37 * toSun);
+            float amount = (1.0 - exp(-max(dist - mix(45.0, 12.0, hi), 0.0) * (0.0012 + 0.0105 * toSun) * mix(1.0, 0.4, hi))) * (0.36 + 0.32 * toSun);
             vec3 air = mix(vec3(0.30, 0.26, 0.17), vec3(0.52, 0.49, 0.34), hi)
-                     + mix(vec3(1.15, 0.80, 0.46), vec3(0.60, 0.52, 0.36), hi) * toSun;
+                     + mix(vec3(1.18, 0.78, 0.40), vec3(0.60, 0.52, 0.36), hi) * toSun;
             air *= smoothstep(-0.14, 0.10, h) * eyeSky * smoothstep(0.30, 0.85, eyeSky);
             color = mix(color, mix(unhazed, air, amount * smoothstep(0.02, 0.20, eyeSky)), gk);
         }
