@@ -86,6 +86,7 @@ const float shadowDistanceRenderMul = 1.0;
 #define SATURATION 0.9          // [0.7 0.8 0.9 1.0 1.05 1.1 1.2 1.3]
 #define WARMTH 1.0              // [0.0 0.5 1.0 1.5 2.0]
 #define VIGNETTE
+#define OLD_HALLS 2             // [0 1 2]  0 = off, 1 = low, 2 = high
 #define PNW_GRADE 0.75          // [0.0 0.25 0.5 0.75 1.0 1.25 1.5]
 #define WINTER_GRADE 0.6        // [0.0 0.3 0.6 0.8 1.0]  frosty cool shadows and richer Christmas reds
 

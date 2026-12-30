@@ -39,6 +39,10 @@ vec3 getWaterNormal(vec2 p, float dist) {
     float dz = (waterHeight(p + vec2(0.0, e)) - h0) / e;
     // calm the waves in the distance to avoid shimmering
     float s = 0.38 * WATER_WAVE_STRENGTH * (1.0 + rainStrength * 0.8) / (1.0 + dist * 0.02);
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    float hall = hallAmount();
+    if (hall > 0.0) s *= mix(1.0, 0.32, hall);
+#endif
     return normalize(vec3(-dx * s, 1.0, -dz * s));
 }
 
@@ -83,6 +87,13 @@ vec3 underwaterFogColor(vec3 worldDir) {
     float up = smoothstep(-0.7, 0.9, worldDir.y);
     vec3 deep = vec3(0.006, 0.040, 0.052);
     vec3 shallow = vec3(0.018, 0.105, 0.112);
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    float hall = hallAmount();
+    if (hall > 0.0) {
+        deep = mix(deep, vec3(0.003, 0.026, 0.024), hall);
+        shallow = mix(shallow, vec3(0.008, 0.058, 0.052), hall);
+    }
+#endif
     return mix(deep, shallow, up) * light * mix(0.22, 1.0, eyeSky) + vec3(0.0005, 0.0018, 0.0024);
 }
 

@@ -35,3 +35,5 @@ uniform float hearthPace;
 // Custom (shaders.properties): how much it has been snowing lately (rainStrength built up over ~1.5 minutes and
 // fading over ~5 after the weather clears), for Snow Cover.
 uniform float hearthSnowfall;
+// Custom (shaders.properties): smoothed biome mood signal (0..1).
+uniform float hHall;

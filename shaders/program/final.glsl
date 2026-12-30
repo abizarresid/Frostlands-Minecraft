@@ -858,6 +858,46 @@ vec3 applyLook(vec3 color, vec2 uv) {
 #include "/lib/mist.glsl"
 #endif
 
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+// Restrained saturation preserving gold, red and teal, plus a barely visible soft vignette.
+vec3 applyHallGrade(vec3 color, vec2 uv, float hall) {
+    float maxC = max(color.r, max(color.g, color.b));
+    float minC = min(color.r, min(color.g, color.b));
+    float chroma = maxC - minC;
+    float invMax = 1.0 / max(maxC, 1e-4);
+
+    // Protect gold, red and teal hues while slightly muting everything else
+    float goldKeep = smoothstep(0.08, 0.30, (color.r - color.b) * invMax)
+                   * smoothstep(0.22, 0.52, color.g * invMax)
+                   * (1.0 - smoothstep(0.88, 1.02, color.g * invMax))
+                   * smoothstep(0.10, 0.35, (color.g - color.b) * invMax);
+    float redKeep  = smoothstep(0.18, 0.48, (color.r - max(color.g, color.b)) * invMax)
+                   * (1.0 - smoothstep(0.45, 0.72, color.g * invMax));
+    float tealKeep = smoothstep(0.06, 0.28, (min(color.g, color.b) - color.r) * invMax)
+                   * (1.0 - smoothstep(0.45, 0.85, abs(color.g - color.b) * invMax));
+    float keep = clamp(max(goldKeep, max(redKeep, tealKeep)) * smoothstep(0.005, 0.03, chroma), 0.0, 1.0);
+
+    float l = luminance(color);
+    float sat = mix(mix(1.0, 0.74, hall), mix(1.0, 1.08, hall), keep);
+    color = max(mix(vec3(l), color, sat), 0.0);
+
+    // Subtle cool green-black shadow lean
+    float sh = 1.0 - smoothstep(0.02, 0.24, l);
+    color *= mix(vec3(1.0), vec3(0.90, 1.00, 0.96), sh * 0.45 * hall);
+
+    // Soft, barely visible vignette
+    vec2 v = uv - 0.5;
+    float r2 = dot(v, v);
+#ifdef VIGNETTE
+    float vigAmt = 0.16;
+#else
+    float vigAmt = 0.26;
+#endif
+    color *= 1.0 - smoothstep(0.06, 0.52, r2) * vigAmt * hall;
+    return clamp(color, 0.0, 1.0);
+}
+#endif
+
 void main() {
 #ifdef FROST_EDGES
     // frost at the screen edges: what's behind it is seen as if through frosted glass
@@ -915,6 +955,10 @@ void main() {
 #if LOOK_STYLE == 3
     exposure *= 1.12;   // Dreamy is high-key, like his
 #endif
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    float hall = hallAmount();
+    if (hall > 0.0) exposure *= mix(1.0, 0.86, hall * (1.0 - smoothstep(0.15, 0.65, eyeSky)));
+#endif
     color *= exposure * EXPOSURE * 0.80;
 
     // per-channel ACES oversaturates bright yellows; blend with a version that keeps the hue
@@ -924,6 +968,9 @@ void main() {
     color = mix(perChannel, min(huePreserving, 1.0), 0.45);
 
     color = applyLook(color, texcoord);   // grading per Look Style (Classic = the original grade)
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    if (hall > 0.0) color = applyHallGrade(color, texcoord, hall);
+#endif
 #ifdef FROSTY_BREATH
     // your breath in the cold, behind the frost on the "glass"
     float breathAmt = breathAmount();

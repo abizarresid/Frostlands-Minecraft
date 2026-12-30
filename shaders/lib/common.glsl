@@ -88,3 +88,17 @@ vec3 distortShadow(vec3 p) {
     p.z *= 0.25;
     return p;
 }
+
+// Old Halls mood weight (0..1); returns 0 when off or outside matching biome.
+float hallAmount() {
+#if OLD_HALLS == 0 || defined NETHER || defined END
+    return 0.0;
+#else
+    if (hHall <= 0.0005) return 0.0;
+    float w = clamp(hHall, 0.0, 1.0);
+    #if OLD_HALLS == 1
+    w *= 0.55;
+    #endif
+    return w;
+#endif
+}

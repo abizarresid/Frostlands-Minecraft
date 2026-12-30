@@ -55,6 +55,10 @@ vec3 lightRays(vec3 viewPos, bool sky, float noise) {
     vec3 s0 = (shadowProjection * (shadowModelView * vec4(0.0, 0.0, 0.0, 1.0))).xyz;
     vec3 s1 = (shadowProjection * (shadowModelView * vec4(dir * len, 1.0))).xyz;
     vec3 acc = vec3(0.0);
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    float hall = hallAmount();
+    float tmH = hall > 0.0 ? mod(frameTimeCounter, 3600.0) : 0.0;
+#endif
     for (int i = 0; i < LIGHT_RAY_SAMPLES; i++) {
         float t = (float(i) + noise) / float(LIGHT_RAY_SAMPLES);
         t *= t;                                          // closer samples nearer the eye, where shafts are seen best
@@ -62,6 +66,21 @@ vec3 lightRays(vec3 viewPos, bool sky, float noise) {
         if (any(lessThan(sp.xy, vec2(0.0))) || any(greaterThan(sp.xy, vec2(1.0)))) { acc += 1.0; continue; }
         sp.z -= 0.0002;
         float lit = texture(shadowtex1, sp);
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+        float dustMul = 1.0;
+        if (hall > 0.0 && lit > 0.0) {
+            // Slowly floating dust and mist wisps evaluated along the same shadow-ray march
+            float dS = t * len;
+            vec3 wpD = cameraPosition + dir * dS;
+            float wisp = valueNoise3D(wpD * 0.36 + vec3(tmH * 0.055, -tmH * 0.032, tmH * 0.042));
+            float mote = 0.0;
+            if (dS < 26.0) {
+                float fn = valueNoise3D(wpD * 1.55 + vec3(-tmH * 0.075, -tmH * 0.055, tmH * 0.048));
+                mote = smoothstep(0.60, 0.90, fn) * (1.0 - smoothstep(14.0, 26.0, dS)) * 0.75;
+            }
+            dustMul = mix(1.0, mix(0.65, 1.38, wisp) + mote, hall);
+        }
+    #endif
     #ifdef LIGHT_RAYS_GLASS
         if (lit > 0.0) {
             float litAll = texture(shadowtex0, sp);
@@ -69,12 +88,20 @@ vec3 lightRays(vec3 viewPos, bool sky, float noise) {
                 // stained glass (or ice, water) between here and the light: its colour filters the light
                 vec4 g = texture(shadowcolor0, sp.xy);
                 vec3 filt = min(toLinear(mix(vec3(1.0), g.rgb, clamp(g.a * 1.5, 0.0, 1.0))) * 1.6, vec3(1.0));
-                acc += filt * (lit - litAll) + litAll;
+                vec3 sampleLit = filt * (lit - litAll) + litAll;
+            #if OLD_HALLS > 0 && !defined NETHER && !defined END
+                sampleLit *= dustMul;
+            #endif
+                acc += sampleLit;
                 continue;
             }
         }
     #endif
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+        acc += lit * dustMul;
+    #else
         acc += lit;
+    #endif
     }
     acc *= len / float(LIGHT_RAY_SAMPLES);   // lit length, in blocks
 
@@ -87,7 +114,17 @@ vec3 lightRays(vec3 viewPos, bool sky, float noise) {
     // weaker while the sun or moon is right on the horizon (the light goes flat and orange, shafts would be a wall)
     float h = getSunHeight();
     float up = smoothstep(0.0, 0.08, abs(h));
-    return acc * density * phase * up * getDirectLightColor() * LIGHT_RAYS_STRENGTH;
+    vec3 rayLight = getDirectLightColor();
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    if (hall > 0.0) {
+        phase = mix(phase, 0.62 + 2.2 * pow(0.5 + 0.5 * cosA, 4.0), hall);
+        density = mix(density, mix(0.0035 + 0.002 * rainStrength, 0.030, enclosed), hall);
+        float nightBoost = mix(1.0, 2.2, getNightFactor(h) * hall);
+        rayLight = max(rayLight * nightBoost, getAmbientColor() * vec3(0.75, 0.95, 0.90) * 0.42 * hall * enclosed);
+        rayLight *= mix(vec3(1.0), vec3(0.86, 0.98, 0.93), hall * 0.50);
+    }
+#endif
+    return acc * density * phase * up * rayLight * LIGHT_RAYS_STRENGTH;
 }
 #endif
 

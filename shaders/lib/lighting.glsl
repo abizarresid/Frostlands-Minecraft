@@ -102,6 +102,18 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     vec3 lightDir = normalize(shadowLightPosition);
     float skyLight = lm.y;
 
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    float hall = hallAmount();
+    vec3 hallDpx = vec3(0.0), hallDpy = vec3(0.0);
+    float hallDlx = 0.0, hallDly = 0.0;
+    if (hall > 0.0) {
+        hallDpx = dFdx(playerPos);
+        hallDpy = dFdy(playerPos);
+        hallDlx = dFdx(lm.x);
+        hallDly = dFdy(lm.x);
+    }
+#endif
+
     bool foliage = id == ID_PLANT || id == ID_PLANT_TOP || id == ID_LEAVES;
 
     float NdotL = hasNormal ? dot(viewNormal, lightDir) : 0.6;
@@ -174,6 +186,26 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 #endif
 #endif
 
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    vec3 hallN = hasNormal ? normalize(worldNormal) : vec3(0.0, 1.0, 0.0);
+    if (hall > 0.0) {
+        float ceilW = hasNormal ? smoothstep(-0.10, -0.75, hallN.y) : 0.0;
+        float enclosedH = clamp(1.0 - skyLight * skyLight * 1.07, 0.0, 1.0);
+        // Deeper cool dark green-black ambient and ceilings, keeping a soft floor so figures stay legible
+        skyAmbient *= mix(vec3(1.0), vec3(0.74, 0.94, 0.88) * mix(0.84, 0.56, ceilW), hall);
+        vec3 baseFloor = vec3(0.011, 0.022, 0.019) * mix(1.0, 0.62, ceilW);
+        vec3 hallMin = nightVision * vec3(0.25) + baseFloor
+                     + vec3(0.46, 0.80, 0.70) * (0.016 * enclosedH * mix(1.0, 0.55, ceilW));
+    #ifdef ENTITIES
+        hallMin += vec3(0.014, 0.024, 0.022);
+    #endif
+        minLight = mix(minLight, hallMin, hall);
+        // Warmer firelight with shorter reach
+        float hallFalloff = 1.22 * pow(max(lm.x, 1e-4), 1.30);
+        torch *= mix(vec3(1.0), vec3(1.18, 0.84, 0.52) * hallFalloff, hall);
+    }
+#endif
+
 #ifdef FIRELIGHT_FLICKER
     vec3 lit = albedo * (direct + skyAmbient + minLight);
     if (lm.x > 0.02) {
@@ -181,14 +213,99 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
     #ifdef TWINKLE_LIGHTS
         if (id != ID_TWINKLE)   // a twinkling light's own faces twinkle instead (above), so the two don't beat
     #endif
-        torch *= fireFlicker(playerPos + cameraPosition, fireDist);
+        {
+            float flk = fireFlicker(playerPos + cameraPosition, fireDist);
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+            if (hall > 0.0) {
+                // Two slow sines for gentle, non-strobing flicker
+                vec3 wpF = playerPos + cameraPosition;
+                float phF = dot(wpF.xz, vec2(0.11, 0.09)) + wpF.y * 0.06;
+                float tF = mod(frameTimeCounter, 3600.0);
+                float hallFlk = 1.0 + (0.065 * sin(tF * 1.15 + phF) + 0.040 * sin(tF * 1.87 - phF * 0.7 + 1.3))
+                                    * (1.0 - smoothstep(32.0, 48.0, fireDist));
+                flk = mix(flk, hallFlk, hall);
+            }
+    #endif
+            torch *= flk;
+        }
         // what the fire lights looks a little warmer and richer: warm colours glow, cold ones dull slightly
         float warm = smoothstep(0.35, 0.9, lm.x) * 0.5 * FIRELIGHT_STRENGTH * warmth;
         vec3 warmAlbedo = max(mix(vec3(luminance(albedo)), albedo, 1.0 + 0.25 * warm) * mix(vec3(1.0), vec3(1.06, 1.0, 0.90), warm), 0.0);
         lit += warmAlbedo * torch;
     }
 #else
+    #if OLD_HALLS > 0 && !defined NETHER && !defined END
+    if (hall > 0.0 && lm.x > 0.02) {
+        #ifdef TWINKLE_LIGHTS
+        if (id != ID_TWINKLE)
+        #endif
+        {
+            float fireDist = length(playerPos);
+            vec3 wpF = playerPos + cameraPosition;
+            float phF = dot(wpF.xz, vec2(0.11, 0.09)) + wpF.y * 0.06;
+            float tF = mod(frameTimeCounter, 3600.0);
+            float hallFlk = 1.0 + (0.065 * sin(tF * 1.15 + phF) + 0.040 * sin(tF * 1.87 - phF * 0.7 + 1.3))
+                                * (1.0 - smoothstep(32.0, 48.0, fireDist));
+            torch *= mix(1.0, hallFlk, hall);
+        }
+    }
+    #endif
     vec3 lit = albedo * (direct + skyAmbient + torch + minLight);
+#endif
+
+#if OLD_HALLS > 0 && !defined NETHER && !defined END
+    if (hall > 0.0 && hasNormal && !foliage
+        && id != ID_EMISSIVE && id != ID_FIRE && id != ID_TWINKLE && id != ID_LAVA) {
+        float viewDist = length(playerPos);
+        vec3 Vw = viewDist > 1e-4 ? (-playerPos / viewDist) : vec3(0.0, 1.0, 0.0);
+        float NdotV = clamp(dot(hallN, Vw), 0.0, 1.0);
+    #ifdef ENTITIES
+        // Soft rim so figures stay legible against dark corners at distance
+        float rim = pow(1.0 - NdotV, 2.5);
+        float dimMask = 1.0 - smoothstep(0.08, 0.45, luminance(direct + torch));
+        lit += (vec3(0.0045, 0.0085, 0.0078) + albedo * vec3(0.032, 0.056, 0.052)) * rim * (0.45 + 0.55 * dimMask) * hall;
+    #endif
+        if (lm.x > 0.06 && viewDist < 56.0) {
+            // Firelight specular on gold and wet stone using the block-light gradient
+            vec3 gNraw = cross(hallDpx, hallDpy);
+            float gLen2 = dot(gNraw, gNraw);
+            vec3 gN = gLen2 > 1e-12 ? gNraw * inversesqrt(gLen2) : hallN;
+            if (dot(gN, hallN) < 0.0) gN = -gN;
+            vec3 c1 = cross(hallDpy, gN);
+            vec3 c2 = cross(gN, hallDpx);
+            vec3 lGrad = c1 * hallDlx + c2 * hallDly;
+            float gl = length(lGrad);
+            vec3 tangDir = gl > 1e-8 ? lGrad / gl : vec3(0.0);
+            float hasGrad = smoothstep(0.002, 0.025, gl / max(sqrt(gLen2), 1e-6));
+            vec3 Lfire = normalize(gN * 0.55 + tangDir * (0.85 * hasGrad) + vec3(0.0, 0.30 * (1.0 - hasGrad), 0.0));
+
+            vec3 H = normalize(Lfire + Vw);
+            float NdotH = max(dot(hallN, H), 0.0);
+            float fres = 0.04 + 0.96 * pow(1.0 - NdotV, 4.0);
+
+            float goldMask = smoothstep(0.08, 0.24, albedo.r)
+                           * smoothstep(0.03, 0.12, albedo.g)
+                           * smoothstep(0.28, 0.62, albedo.g / max(albedo.r, 1e-4))
+                           * (1.0 - smoothstep(0.88, 1.05, albedo.g / max(albedo.r, 1e-4)))
+                           * (1.0 - smoothstep(0.10, 0.26, albedo.b / max(albedo.g, 1e-4)));
+
+            float maxC = max(albedo.r, max(albedo.g, albedo.b));
+            float minC = min(albedo.r, min(albedo.g, albedo.b));
+            float satC = (maxC - minC) / max(maxC, 1e-4);
+            float stoneMask = (1.0 - smoothstep(0.18, 0.38, satC))
+                            * smoothstep(0.01, 0.05, maxC)
+                            * (1.0 - smoothstep(0.45, 0.72, maxC));
+            vec3 wpS = playerPos + cameraPosition;
+            float damp = smoothstep(0.28, 0.74, valueNoise(wpS.xz * 0.22 + vec2(wpS.y * 0.17, -wpS.y * 0.11)));
+            float wetStone = stoneMask * (0.45 + 0.55 * damp) * (0.75 + 0.40 * smoothstep(0.3, 0.85, hallN.y));
+
+            float specFade = (1.0 - smoothstep(32.0, 56.0, viewDist)) * hall;
+            vec3 goldSpec = vec3(1.0, 0.80, 0.34) * (pow(NdotH, 28.0) * 0.95 + pow(NdotH, 7.0) * 0.24)
+                          * (0.45 + 0.55 * fres) * goldMask * 1.45;
+            vec3 wetSpec  = vec3(1.0, 0.92, 0.82) * pow(NdotH, 40.0) * (0.25 + 1.35 * fres) * wetStone * 0.85;
+            lit += torch * (goldSpec + wetSpec) * specFade;
+        }
+    }
 #endif
 
 #ifdef LAVA_GLOW

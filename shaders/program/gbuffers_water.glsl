@@ -106,6 +106,10 @@ void main() {
                 rws.offset.y = max(rws.offset.y, -rw_max_down(rwl));
                 rws.offset.xz *= rw_side_damp(rwl);
                 float fade = smoothstep(WAVE_RANGE, WAVE_RANGE * 0.7, d);
+            #if OLD_HALLS > 0 && !defined NETHER && !defined END
+                float hallV = hallAmount();
+                if (hallV > 0.0) fade *= mix(1.0, 0.30, hallV);
+            #endif
                 playerPos = sp + rws.offset * fade;
                 viewPos = gbufferModelView * vec4(playerPos, 1.0);
                 rwNormal = normalize(mix(vec3(0.0, 1.0, 0.0), rws.normal, fade));
@@ -381,6 +385,10 @@ void main() {
             float rwDist = length(rwRest);
             RwSurface rws = rw_eval(rwRest.xz, rwl, 0.0, rwDist < WAVE_DETAIL_DIST);
             vec3 waveN = normalize(rws.normal);
+        #if OLD_HALLS > 0 && !defined NETHER && !defined END
+            float hallW = hallAmount();
+            if (hallW > 0.0) waveN = normalize(mix(waveN, vec3(0.0, 1.0, 0.0), hallW * 0.65));
+        #endif
             if (wn.y < 0.0) waveN.y = -waveN.y;
             n = mat3(gbufferModelView) * waveN;
             float foam = (WAVE_FOAM > 0.0 && rwDist < 160.0) ? rw_foam(rwRest.xz, rwl, rws) * WAVE_FOAM * smoothstep(160.0, 120.0, rwDist) : 0.0;
