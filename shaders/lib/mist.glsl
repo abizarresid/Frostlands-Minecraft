@@ -48,12 +48,22 @@ vec3 fallMist(vec3 color, vec2 uv) {
     float high = p.y - yFoot;
     float t = frameTimeCounter;
 
-    // rings running out over the water from the foot: the blurred note falls off with distance from it, so lines of
-    // equal strength circle the foot
-    if (depth < 1.0 && abs(ray.y * scene - yFoot) < 0.6 && textureLod(colortex1, uv, 0.0).a > 0.5) {
+    // on the water round the foot: a ragged apron of foam, and rings running out. How much of the blurred note lies
+    // around this spot says how near the foot is, so the foam and the rings follow its outline. (Seen at a low angle the
+    // water toward you is squashed on screen: the taps up the screen reach less far.)
+    if (depth < 1.0 && abs(ray.y * scene - yFoot) < 0.45 && scene > dist - 3.5 && textureLod(colortex1, uv, 0.0).a > 0.5) {
+        float flat_ = clamp(-ray.y * 1.6, 0.18, 1.0);
+        float near_ = (mistTap(uv, lod - 0.6).r * 0.30
+                     + mistTap(uv + U * (k * 0.70 * flat_), lod - 0.6).r * 0.25
+                     + mistTap(uv + U * (k * 1.60 * flat_), lod - 0.3).r * 0.17
+                     + mistTap(uv - R * (k * 0.90), lod - 0.3).r * 0.14
+                     + mistTap(uv + R * (k * 0.90), lod - 0.3).r * 0.14);
         vec3 wq = ray * scene + cameraPosition;
-        float ring = sin(log(h.r) * 11.0 + t * 5.0 + valueNoise(wq.xz * 1.3) * 2.0);
-        color *= 1.0 + 0.11 * ring * smoothstep(0.002, 0.02, h.r) * (1.0 - smoothstep(0.08, 0.25, h.r));
+        float churn = valueNoise(wq.xz * 2.3 + vec2(t * 0.8, -t * 0.55)) * 0.6 + valueNoise(wq.xz * 5.6 - vec2(t * 1.4, t * 1.0)) * 0.4;
+        float ring = sin(log(near_ + 1e-4) * 10.0 + t * 6.0 + valueNoise(wq.xz * 1.3) * 2.2);
+        color *= 1.0 + 0.20 * ring * smoothstep(0.003, 0.03, near_) * (1.0 - smoothstep(0.10, 0.30, near_));
+        float foam = smoothstep(0.22, 0.62, near_ * 2.6 * (0.25 + 1.5 * churn));
+        color = mix(color, vec3(0.80, 0.87, 0.93) * lit, foam * 0.80);
     }
 
     vec3 q = ray * min(dist, scene) + cameraPosition;

@@ -238,6 +238,11 @@ vec4 waterfallSheet(vec3 wp, vec3 F, float dist) {
         strand = mix(0.5, strand * strand * 1.25, near);
     }
     float field = clamp(big.x * 0.62 + strand * 0.42 - 0.02, 0.0, 1.0);
+#ifdef HAS_FALL_DETAIL
+    // the water comes down in clumps: thick bright ribbons with darker water between, not even pinstripes
+    float clump = valueNoise(vec2((u + warp) * 0.95 + 5.3, v1 * 0.24));
+    field = clamp(field + (clump - 0.52) * 0.42 * near, 0.0, 1.0);
+#endif
     float white = smoothstep(0.38, 0.62, field);
     vec2 slope = big.yz * vec2(2.6, 0.10) * 0.35 * smoothstep(64.0, 16.0, dist);
     return vec4(white, slope, field);

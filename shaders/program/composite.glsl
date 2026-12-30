@@ -431,7 +431,7 @@ vec3 renderWater(vec3 color, vec4 data, float depth0, vec3 viewPos, vec3 viewDir
         // falling water is full of air, not clear glass: a pale blue body that builds as it drops, so the gaps between
         // the streaks read as water and not as the wall behind
         float aired = mix(0.30, 1.0, fAer) * (1.0 - 0.75 * fall.y);
-        result = mix(result, vec3(0.16, 0.34, 0.52) * sheetLight * (0.70 + 0.70 * fall.w), aired * 0.60);
+        result = mix(result, vec3(0.16, 0.34, 0.52) * sheetLight * (0.30 + 1.40 * fall.w), aired * 0.62);
         // and it lets light through: looking toward the sun or moon through a fall, it glows
         float mu = max(dot(viewDir, normalize(shadowLightPosition)), 0.0);
         float open = smoothstep(0.1, 0.6, skyLight);
@@ -564,7 +564,11 @@ vec4 fallShape(vec4 data, vec3 viewPos, float dist, float field, inout float foa
     if (sheetTap(pW - A * (0.5 + fa)) == 0.0) edgeD = min(edgeD, fa);
     // frayed: the edge wanders in and out along the fall, and moves with it
     float fray = valueNoise(vec2(dot(wp, A) * 3.0, wp.y * 0.8 + tm * WATERFALL_SPEED * 0.8));
+#ifdef HAS_FALL_DETAIL
+    thin = 1.0 - smoothstep(0.0, 0.12 + 0.62 * fray, edgeD);       // ragged sides
+#else
     thin = 1.0 - smoothstep(0.0, 0.22 + 0.36 * fray, edgeD);
+#endif
 
     // white water: sparse thin strands where it pours over the lip, thickening as it falls until it's mostly white with
     // darker gaps; less of it, and fainter, toward the thin edges
@@ -578,10 +582,12 @@ vec4 fallShape(vec4 data, vec3 viewPos, float dist, float field, inout float foa
     float white = smoothstep(thr - 0.07, thr + 0.07, field) * mix(0.80, 0.95, aer) * WATERFALL_FOAM;
     white *= 1.0 - 0.85 * thin;
   #ifdef HAS_FALL_DETAIL
-    // the lip: a soft roll of foam where the water tips over, only where it really goes on down (not on a stream's steps)
-    if (topDist < 0.5 && sheetTap(pW - vec3(0.0, 1.25, 0.0)) == 1.0) {
-        float roll = valueNoise(vec2(dot(wp, A) * 4.0, (wp.y + tm * WATERFALL_SPEED * 0.45) * 2.5));
-        white = max(white, (1.0 - smoothstep(0.04, 0.34 + 0.16 * roll, topDist)) * (0.45 + 0.45 * roll) * (1.0 - 0.6 * thin) * WATERFALL_FOAM);
+    // the lip: the water bends over smooth and clear, then breaks into a soft ragged roll of foam just below; only where
+    // it really goes on down (not on a stream's steps)
+    if (topDist < 0.85 && sheetTap(pW - vec3(0.0, 1.25, 0.0)) == 1.0) {
+        float roll = valueNoise(vec2(dot(wp, A) * 3.2, (wp.y + tm * WATERFALL_SPEED * 0.45) * 2.2));
+        float band = smoothstep(0.04, 0.26, topDist + (roll - 0.5) * 0.16) * (1.0 - smoothstep(0.26, 0.45 + 0.40 * roll, topDist));
+        white = max(white, band * (0.30 + 0.60 * roll) * (1.0 - 0.6 * thin) * WATERFALL_FOAM);
     }
   #endif
 #else
