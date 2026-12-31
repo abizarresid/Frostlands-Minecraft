@@ -1,4 +1,4 @@
-// Mist where a tall fall lands (final). composite leaves a note in colortex6 at the foot of each falling sheet of two
+// Mist where a tall fall lands (final). composite3 leaves a note in colortex6 at the foot of each falling sheet of two
 // blocks or more: r how much, g its distance/128, b the height it lands at (from the eye, /64 + 0.5), a how lit it is/4,
 // each times r, so that any blurred mip level still gives them back. Here the mip levels spread it into the air round the
 // foot: a soft drifting cloud a couple of blocks high, hidden behind whatever stands in front of the fall.
@@ -9,7 +9,8 @@ uniform sampler2D colortex1;   // a > 0.5: the top of water (for the rings)
 
 vec4 mistTap(vec2 s, float lod) {
     vec2 e = smoothstep(vec2(-0.03), vec2(0.03), s) * smoothstep(vec2(-0.03), vec2(0.03), 1.0 - s);
-    return textureLod(colortex6, clamp(s, 0.001, 0.999), max(lod + log2(viewHeight / 1440.0), 0.0)) * (e.x * e.y);
+    // (colortex6 is a quarter of the screen's size: its level 0 is level 2 of the screen)
+    return textureLod(colortex6, clamp(s, 0.001, 0.999), max(lod - 2.0 + log2(viewHeight / 1440.0), 0.0)) * (e.x * e.y);
 }
 
 vec3 fallMist(vec3 color, vec2 uv) {

@@ -13,6 +13,11 @@ out vec2 texcoord;
 void main() {
     gl_Position = ftransform();
     texcoord = gl_MultiTexCoord0.xy;
+    // no golden light here: draw nothing at all (the picture stays cleared, which is what the pass would write)
+#if GOLDEN_GROVE > 1 && defined LIGHT_RAYS && defined SHADOWS && !defined NETHER && !defined END
+    if (hGrove <= 0.0005 || sunPosition.z >= 0.0 || isEyeInWater != 0)
+#endif
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }
 #endif
 
