@@ -1,4 +1,5 @@
 #version 330 compatibility
 
 #define FRAGMENT
-#include "/program/composite3.glsl"
+#define MOOD_PASS
+#include "/program/composite2.glsl"

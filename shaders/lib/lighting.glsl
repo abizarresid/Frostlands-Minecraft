@@ -111,14 +111,6 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
     float hall = hallAmount();
-    vec3 hallDpx = vec3(0.0), hallDpy = vec3(0.0);
-    float hallDlx = 0.0, hallDly = 0.0;
-    if (hall > 0.0) {
-        hallDpx = dFdx(playerPos);
-        hallDpy = dFdy(playerPos);
-        hallDlx = dFdx(lm.x);
-        hallDly = dFdy(lm.x);
-    }
 #endif
 
     bool foliage = id == ID_PLANT || id == ID_PLANT_TOP || id == ID_LEAVES;
@@ -310,6 +302,15 @@ vec3 computeLighting(vec3 albedo, vec3 playerPos, vec3 worldNormal, vec3 viewNor
 #endif
 
 #if OLD_HALLS > 0 && !defined NETHER && !defined END
+    // (taken here, just before their use, so they don't take up room through the whole function)
+    vec3 hallDpx = vec3(0.0), hallDpy = vec3(0.0);
+    float hallDlx = 0.0, hallDly = 0.0;
+    if (hall > 0.0) {
+        hallDpx = dFdx(playerPos);
+        hallDpy = dFdy(playerPos);
+        hallDlx = dFdx(lm.x);
+        hallDly = dFdy(lm.x);
+    }
     if (hall > 0.0 && hasNormal && !foliage
         && id != ID_EMISSIVE && id != ID_FIRE && id != ID_TWINKLE && id != ID_LAVA) {
         float viewDist = length(playerPos);

@@ -1,4 +1,4 @@
-// The shape of a falling sheet, shared by composite (how it looks) and composite3 (the mist at its foot).
+// The shape of a falling sheet, shared by composite (how it looks) and composite5 (the mist at its foot).
 // Needs: uniforms.glsl, common.glsl, lighting.glsl (indoorLight); colortex1, depthtex0.
 
 // colortex1 b: block light, and on a falling sheet (data.a 0.1..0.5) also the height of the sheet's top edge in its

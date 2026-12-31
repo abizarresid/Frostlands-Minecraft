@@ -19,8 +19,8 @@ const bool colortex0MipmapEnabled = true;   // the blurred copy for bloom and li
 uniform sampler2D colortex0;
 #if defined LIGHT_RAYS && defined SHADOWS && !defined NETHER && !defined END
     #define HAS_LIGHT_RAYS
-uniform sampler2D colortex4;   // Light Rays (composite1)
-uniform sampler2D colortex7;   // Golden Grove sunbeams (composite2)
+uniform sampler2D colortex4;   // Light Rays (composite2)
+uniform sampler2D colortex7;   // Golden Grove sunbeams (composite4)
 #endif
 #if (defined LIGHT_PILLARS && !defined NETHER && !defined END) || defined HAS_FALL_MIST || defined HAS_LIGHT_RAYS
 uniform sampler2D depthtex0;
@@ -953,7 +953,7 @@ void main() {
 
 #if GOLDEN_GROVE > 1 && defined LIGHT_RAYS && defined SHADOWS && !defined NETHER && !defined END
     {
-        // Golden Grove sunbeams (composite2, a quarter of the size): softened, and given to the air of far things and
+        // Golden Grove sunbeams (composite4, a quarter of the size): softened, and given to the air of far things and
         // the sky, hardly to what is close
         float gk = groveK();
         if (gk > 0.0 && isEyeInWater == 0 && sunPosition.z < 0.0) {

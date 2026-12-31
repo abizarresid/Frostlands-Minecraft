@@ -8,13 +8,14 @@ const vec4 colortex1ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 const int colortex2Format = RGBA16;     // 16 bit: faint heat and its distance survive the mip levels
 const bool colortex2Clear = true;
 const vec4 colortex2ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
-const int colortex3Format = R16F;        // texel (0,0): is Distant Horizons' far land on? (smoothed over time, composite1)
+const int colortex3Format = R16F;        // texel (0,0): is Distant Horizons' far land on? (smoothed over time, composite2)
 const bool colortex3Clear = false;
 const int colortex5Format = R11F_G11F_B10F;   // light added in front of the scene (gbuffers_simple, ADDED_LIGHT)
 const bool colortex5Clear = true;
 const vec4 colortex5ClearColor = vec4(0.0, 0.0, 0.0, 0.0);
 */
 #include "/lib/settings.glsl"
+#include "/lib/moods.glsl"
 // Per-style fog/mist/cloud scales (Classic = all identity)
 #if LOOK_STYLE == 0
     #define LOOK_HAZE_MUL      1.0
@@ -74,6 +75,7 @@ out vec2 texcoord;
 void main() {
     gl_Position = ftransform();
     texcoord = gl_MultiTexCoord0.xy;
+    if (PASS_IDLE) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);   // the other pass of the pair draws (lib/moods.glsl)
 }
 #endif
 
@@ -82,10 +84,10 @@ void main() {
 uniform sampler2D colortex0;
 uniform vec4 rw_params0;      // Realistic Waves sea state (z: storm 0-1); 0 without the mod
 uniform sampler2D colortex1;
-uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite1)
+uniform sampler2D colortex3;   // (0,0): Distant Horizons far land on, smoothed (composite2)
 uniform sampler2D colortex2;   // r: whitecaps and surf, g: falls: strand field / surfaces: a fall lands here (gbuffers_water), b: heat of lava and fire,
                                // with its distance in g (gbuffers_terrain)
-#ifdef HAS_HEAT
+#if defined HAS_HEAT && !defined MOOD_PASS   // (made once: the first pass of the pair has made it already)
 const bool colortex2MipmapEnabled = true;   // blurred heat, for the warm light, haze and embers around lava (lib/heat.glsl)
 #endif
 uniform sampler2D colortex5;   // light added in front of the scene: beams, lamps, eyes
@@ -1288,7 +1290,7 @@ void main() {
         // just after a teleport Distant Horizons' far land is still placed for the old position: don't trust it
         float settle = smoothstep(0.03, 0.25, hearthSettle);
         // Is Distant Horizons' far land built here? Decided for the whole frame (per pixel, an island seen against the
-        // sky came out in stripes, 2026-11-27) - and remembered from frame to frame in colortex3, which composite1
+        // sky came out in stripes, 2026-11-27) - and remembered from frame to frame in colortex3, which composite2
         // keeps up: it comes on within half a second and goes off only after several, so looking up or down or moving
         // no longer flips the whole distance between clear and grey fog every frame (Si, 2026-11-29: "flickers like fog").
         float dhOn = texelFetch(colortex3, ivec2(0), 0).r;

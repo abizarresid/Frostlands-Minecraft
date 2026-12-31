@@ -2,4 +2,4 @@
 
 #define FRAGMENT
 #define NETHER
-#include "/program/composite.glsl"
+#include "/program/composite5.glsl"

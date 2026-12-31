@@ -2,4 +2,4 @@
 
 #define VERTEX
 #define END
-#include "/program/composite1.glsl"
+#include "/program/composite.glsl"
