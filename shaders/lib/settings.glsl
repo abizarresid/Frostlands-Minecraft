@@ -43,6 +43,8 @@ const float shadowDistanceRenderMul = 1.0;
 #define WATER_STREAMS                 // moving water (streams, spills, the water running down steps) drawn as one flowing current instead of faceted glass
 #define WATER_JOINS 1           // [0 1 2]  smooth the edges where falls meet pools and lips: 0 = off, 1 = fast (4 samples), 2 = smooth (8 samples)
 //#define BOAT_WAKES                  // the mod's foam trail and wake ridges behind boats (off: they look fake with Hearth's water)
+#ifdef BOAT_WAKES   // (asked for this way so that Iris counts it as a switch, v1.8.10)
+#endif
 #define WAVE_QUALITY 0          // [0 1]  0 = Fast (waves worked out per block corner), 1 = Full (every detail per pixel; heavy)
 #define WAVE_RANGE 64.0         // [48.0 64.0 96.0 128.0 192.0 256.0]  how far out the big waves are drawn; past this the sea goes calm (much faster)
 #define WAVE_DETAIL_DIST 24.0   // [16.0 24.0 40.0 64.0 96.0]  Full quality only: how far out the finest ripples are drawn
@@ -59,7 +61,11 @@ const float shadowDistanceRenderMul = 1.0;
 // Underwater (only cost anything while your head is under water)
 #define UNDERWATER_FOG 1.0      // [0.5 0.75 1.0 1.25 1.5 2.0]  how thick the water looks when you swim; lower = see further
 #define UNDERWATER_GODRAYS            // soft light shafts from the surface (6 samples per pixel, only while swimming)
+#ifdef UNDERWATER_GODRAYS   // (asked for this way so that Iris counts it as a switch, v1.8.10)
+#endif
 #define UNDERWATER_CAUSTICS           // rippling sunlight on the sea floor, rocks and creatures (only while swimming)
+#ifdef UNDERWATER_CAUSTICS   // (asked for this way so that Iris counts it as a switch, v1.8.10)
+#endif
 #define UNDERWATER_WOBBLE             // a gentle wobble of the view while swimming
 
 // Atmosphere
@@ -71,6 +77,8 @@ const float shadowDistanceRenderMul = 1.0;
 #define GODRAY_STRENGTH 0.75    // [0.25 0.5 0.75 1.0 1.25 1.5 2.0]
 #define GODRAY_SAMPLES 7        // [7 10 16]  sun ray samples per pixel: more = smoother shafts, costs more on every pixel
 #define LIGHT_RAYS                    // shafts of sun or moon light through windows and openings, in a soft dust haze (needs Shadows)
+#ifdef LIGHT_RAYS   // (asked for this way so that Iris counts it as a switch, v1.8.10)
+#endif
 #define LIGHT_RAYS_STRENGTH 1.0 // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 #define LIGHT_RAY_SAMPLES 6     // [4 6 8 12 16]  shadow-map samples per pixel along the view: more = smoother shafts, costs more
 #define LIGHT_RAYS_GLASS              // the shafts take the colour of stained glass they pass through
@@ -140,6 +148,8 @@ const float shadowDistanceRenderMul = 1.0;
     #define HAS_HEAT                  // terrain notes where lava and fire are (colortex2), for composite
 #endif
 #define SNOW_PARTICLES                // drifting snowflakes in the air; most in snowy biomes, at night and when it snows
+#ifdef SNOW_PARTICLES   // (asked for this way so that Iris counts it as a switch, v1.8.10)
+#endif
 #define SNOW_AMOUNT 1.0         // [0.25 0.5 0.75 1.0 1.5 2.0 3.0]
 #define SNOW_RANGE 16           // [12 16 24 32]  how far out you see snowflakes, in blocks (further costs more)
 //#define RAIN_STREAKS                // the falling lines of rain; snow is not affected
@@ -152,5 +162,7 @@ const float shadowDistanceRenderMul = 1.0;
 
 // Winter sky
 #define AURORA                        // northern lights: slow green and violet curtains low in the northern sky on clear nights in cold biomes
+#ifdef AURORA   // (asked for this way so that Iris counts it as a switch, v1.8.10)
+#endif
 #define AURORA_BRIGHTNESS 1.0   // [0.5 0.75 1.0 1.25 1.5 2.0]
 #define AURORA_QUALITY 0        // [0 1 2]  0 = fast (6 layers, a little grainy), 1 = smooth (10), 2 = smoothest (16)
